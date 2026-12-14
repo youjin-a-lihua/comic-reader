@@ -16,3 +16,6 @@ app.tar.gz
 backup_*
 *.tar
 *.tar.gz
+
+# Flutter Android client (not part of Node.js server image)
+client

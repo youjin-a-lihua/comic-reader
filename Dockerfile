@@ -11,7 +11,7 @@ WORKDIR /app
 # bsdtar 在主仓库里，能读 RAR / RAR5 / ZIP，lib/cbz.js 会自动回退到它。
 # tzdata 让 TZ 环境变量真正生效。
 RUN apk add --no-cache libarchive-tools tzdata \
- && ln -snf /usr/share/zoneinfo/Etc/UTC /etc/localtime
+ && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 
 # 先装依赖（利用层缓存）。package-lock.json 一起拷，保证构建可复现。
 COPY package.json package-lock.json ./
@@ -29,6 +29,7 @@ RUN mkdir -p /comics /app/data \
 ENV PORT=3000 \
     COMICS_DIR=/comics \
     DATA_DIR=/app/data \
+    TZ=Asia/Shanghai \
     ONLINE_SOURCE=
 
 LABEL org.opencontainers.image.title="comic-reader" \

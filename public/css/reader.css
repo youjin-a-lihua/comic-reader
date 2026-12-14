@@ -1,10 +1,9 @@
-/* Reader styles; the reader is always dark regardless of theme. */
+/* Reader styles; always dark-adapted chrome with Apple spring curves. */
 
 .reader-container {
   position: fixed;
   inset: 0;
-  background: #000;
-  /* The reader layer must sit above the detail page. iOS Safari is unreliable with z-index on fixed layers, so the layers below are hidden rather than stacked under. */
+  background: var(--reader-bg, #000);
   z-index: 2000;
   display: flex;
   flex-direction: column;
@@ -15,93 +14,614 @@
 }
 
 .reader-topbar {
-  display: flex; align-items: center; padding: 8px 12px; gap: 12px;
-  background: rgba(0,0,0,0.7); backdrop-filter: blur(12px); z-index: 10;
-  transition: transform 0.3s ease;
+  display: flex;
+  align-items: center;
+  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+  gap: 12px;
+  background: var(--reader-glass, rgba(16, 16, 20, 0.72));
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.10);
+  z-index: 10;
+  transition: transform 0.28s var(--spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 0.22s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
-.reader-topbar.hidden { transform: translateY(-100%); }
+.reader-topbar.hidden {
+  transform: translate3d(0, -100%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
 
 .reader-topbar .back-btn {
-  width: 36px; height: 36px; border-radius: 50%; border: none;
-  background: rgba(255,255,255,0.1); color: #fff; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; font-size: 18px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.10);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  transition: transform 0.12s var(--ease-out, ease-out), background-color 0.16s ease;
 }
-.reader-topbar .comic-title { flex: 1; font-size: 14px; font-weight: 500; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.reader-topbar .page-info { font-size: 12px; color: rgba(255,255,255,0.7); white-space: nowrap; }
+.reader-topbar .back-btn:active { transform: scale(0.91); }
+
+.reader-topbar .comic-title {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader-topbar .page-info {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
 
 .reader-topbar .tool-btn {
-  width: 32px; height: 32px; border-radius: 6px; border: none;
-  background: transparent; color: rgba(255,255,255,0.7); cursor: pointer;
-  display: flex; align-items: center; justify-content: center; font-size: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 6px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.76);
+  cursor: pointer;
+  font-size: 16px;
+  transition: transform 0.12s var(--ease-out, ease-out), background-color 0.16s ease, color 0.16s ease;
 }
-.reader-topbar .tool-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+.reader-topbar .tool-btn:active { transform: scale(0.92); }
+.reader-topbar .tool-btn .tool-label {
+  font-size: 9.5px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.62);
+}
+@media (hover: hover) and (pointer: fine) {
+  .reader-topbar .tool-btn:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
+  .reader-topbar .tool-btn:hover .tool-label { color: #fff; }
+}
 
 .reader-viewport {
-  flex: 1; display: flex; align-items: center; justify-content: center;
-  overflow: hidden; position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
   touch-action: auto;
 }
-.reader-viewport canvas {
-  max-width: 100%; max-height: 100%; object-fit: contain;
-  box-shadow: 0 2px 20px rgba(0,0,0,0.5);
+.page-fade-in {
+  animation: readerFadeIn 0.18s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@keyframes readerFadeIn {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+
+.reader-viewport canvas,
+.reader-viewport img.page-image {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.52);
 }
 .reader-viewport.double { gap: 2px; }
 .reader-viewport.double canvas { max-width: calc(50% - 1px); }
 .reader-viewport.rtl.double { flex-direction: row-reverse; }
 
-.reader-viewport img.page-image {
-  max-width: 100%; max-height: 100%; object-fit: contain;
-  box-shadow: 0 2px 20px rgba(0,0,0,0.5);
+/* ---------- Book Spread Stage：真实双页对开舞台 ---------- */
+.reader-viewport:not(.scroll-mode) { touch-action: pan-y; }
+
+.reader-book-stage {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transform: translate3d(0, 0, 0);
+  --drag: 0;
+  --enter-ms: 360ms;
+}
+.reader-book-stage.rtl { flex-direction: row-reverse; }
+.reader-book-stage canvas,
+.reader-book-stage img.page-image {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.52);
+  border-radius: 1px;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.reader-book-stage.is-double canvas,
+.reader-book-stage.is-double img.page-image { max-width: calc(50% - 1px); }
+.reader-book-stage .page-error {
+  color: #fff; font-size: 14px; padding: 12px 18px;
+  background: rgba(22, 22, 26, 0.78); border-radius: 10px;
+}
+@media (pointer: fine) {
+  .reader-book-stage { cursor: grab; }
+  .reader-book-stage.is-dragging { cursor: grabbing; }
+}
+
+/* 中央书缝：立体凹陷阴影 + 中线微高光 */
+.reader-spine-gutter {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.14) 28%,
+    rgba(0, 0, 0, 0.40) 46%,
+    rgba(0, 0, 0, 0.56) 50%,
+    rgba(0, 0, 0, 0.38) 54%,
+    rgba(0, 0, 0, 0.12) 74%,
+    rgba(0, 0, 0, 0) 100%);
+}
+.reader-spine-gutter::before {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; left: 50%;
+  width: 3px;
+  transform: translateX(-50%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0));
+  mix-blend-mode: screen;
+}
+.reader-spine-gutter::after {
+  content: '';
+  position: absolute;
+  top: 0; bottom: 0; left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.78);
+  filter: blur(0.6px);
+}
+
+/* 外侧书边：多层纸张厚度投影（微透视翻起） */
+.reader-paper-stack {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.92;
+  background: repeating-linear-gradient(90deg,
+    rgba(255, 255, 255, 0.62) 0 1px,
+    rgba(255, 255, 255, 0.22) 1px 2px,
+    rgba(0, 0, 0, 0.32) 2px 3px);
+}
+.reader-paper-stack.left {
+  border-radius: 2px 0 0 2px;
+  transform-origin: right center;
+  transform: perspective(600px) rotateY(7deg);
+  box-shadow: -6px 2px 14px rgba(0, 0, 0, 0.45);
+}
+.reader-paper-stack.right {
+  border-radius: 0 2px 2px 0;
+  transform-origin: left center;
+  transform: perspective(600px) rotateY(-7deg);
+  box-shadow: 6px 2px 14px rgba(0, 0, 0, 0.45);
+}
+
+/* 页面边缘阴影：拖拽微折角 / 新页推入时的侧边阴影 */
+.reader-stage-shadow {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0) 100%);
+  transition: opacity 0.22s ease-out;
+}
+.reader-stage-shadow[data-side="right"] {
+  background: linear-gradient(-90deg, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0) 100%);
+}
+.reader-book-stage.is-dragging .reader-stage-shadow {
+  opacity: calc(var(--drag, 0) * 0.005);
+  transition: none;
+}
+
+/* 新页硬件加速推入（slide / cover-next 由真实舞台承担） */
+.reader-book-stage.turn-enter { will-change: transform; }
+.reader-book-stage.turn-enter[data-enter="right"] {
+  animation: stageEnterRight var(--enter-ms, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.reader-book-stage.turn-enter[data-enter="left"] {
+  animation: stageEnterLeft var(--enter-ms, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.reader-book-stage.turn-enter .reader-stage-shadow {
+  animation: stageEdgeShadow var(--enter-ms, 360ms) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes stageEnterRight {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes stageEnterLeft {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes stageEdgeShadow {
+  0% { opacity: 0.75; }
+  100% { opacity: 0; }
+}
+
+/* ---------- 翻页动效覆盖层：快照页(.turn-leaf)压在新页之上 ---------- */
+.reader-turn-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  perspective: 2000px;
+  perspective-origin: 50% 50%;
+}
+/* cover 向前：新页(真实舞台 z=2)盖在旧页快照之上推入 */
+.reader-turn-overlay[data-anim="cover"][data-dir="next"] { z-index: 1; }
+
+.turn-leaf {
+  position: absolute;
+  transform-style: preserve-3d;
+  will-change: transform;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.52);
+  border-radius: 1px;
+}
+.turn-snapshot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: inherit;
+}
+/* 纸背柔光层：翻过 90° 后露出 */
+.turn-paper-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+  backface-visibility: hidden;
+  -webkit-backdrop-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e6e1d6 0%, #f4f0e8 35%, #fbf9f4 60%, #ece7dc 100%);
+  box-shadow: inset 0 0 48px rgba(0, 0, 0, 0.08);
+}
+/* 柱面高光：随角度在页面上移动 */
+.turn-curl-highlight {
+  position: absolute;
+  inset: 0 -25%;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0) 38%,
+    rgba(255, 255, 255, 0.45) 50%,
+    rgba(0, 0, 0, 0.10) 58%,
+    rgba(255, 255, 255, 0) 72%);
+}
+/* 底层新页上的动态投射阴影：书缝侧最深；.far 为翻页落下的另一页(反向) */
+.turn-cast-shadow {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.26) 35%, rgba(0, 0, 0, 0) 75%);
+}
+.turn-cast-shadow.far,
+.reader-turn-overlay[data-hinge="right"] .turn-cast-shadow:not(.far) {
+  background: linear-gradient(-90deg, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.26) 35%, rgba(0, 0, 0, 0) 75%);
+}
+.reader-turn-overlay[data-hinge="right"] .turn-cast-shadow.far {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.26) 35%, rgba(0, 0, 0, 0) 75%);
+}
+.turn-spine-shadow {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+}
+.reader-turn-overlay[data-hinge="right"] .turn-spine-shadow {
+  background: linear-gradient(-90deg, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+}
+
+/* 1. curl 仿真曲面翻页：绕书缝轴翻起 */
+.reader-turn-overlay[data-anim="curl"] .turn-leaf {
+  transform-origin: left center;
+  animation: turnCurlLeft var(--turn-ms, 620ms) cubic-bezier(0.38, 0.08, 0.24, 1) forwards;
+}
+.reader-turn-overlay[data-anim="curl"][data-hinge="right"] .turn-leaf {
+  transform-origin: right center;
+  animation-name: turnCurlRight;
+}
+.reader-turn-overlay[data-anim="curl"] .turn-curl-highlight {
+  animation: turnCurlHi var(--turn-ms, 620ms) ease-in-out forwards;
+}
+.reader-turn-overlay[data-anim="curl"] .turn-cast-shadow:not(.far) {
+  animation: turnCastSoft var(--turn-ms, 620ms) ease-in-out forwards;
+}
+.reader-turn-overlay[data-anim="curl"] .turn-cast-shadow.far {
+  animation: turnCastFar var(--turn-ms, 620ms) ease-in-out forwards;
+}
+.reader-turn-overlay[data-anim="curl"] .turn-paper-back {
+  animation: paperBackFade var(--turn-ms, 620ms) linear forwards;
+}
+@keyframes turnCurlLeft { from { transform: rotateY(0deg); } to { transform: rotateY(-180deg); } }
+@keyframes turnCurlRight { from { transform: rotateY(0deg); } to { transform: rotateY(180deg); } }
+@keyframes turnCurlHi {
+  0% { opacity: 0; transform: translateX(18%); }
+  35% { opacity: 0.8; }
+  65% { opacity: 0.45; }
+  100% { opacity: 0; transform: translateX(-18%); }
+}
+@keyframes turnCastSoft { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes turnCastFar { 0% { opacity: 0; } 45% { opacity: 0.9; } 100% { opacity: 0.35; } }
+@keyframes paperBackFade { 0%, 78% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 2. spine 书缝展开：以书缝为轴微透视折角展开，书缝阴影由深变淡 */
+.reader-turn-overlay[data-anim="spine"] .turn-leaf {
+  transform-origin: left center;
+  animation: turnSpineLeft var(--turn-ms, 620ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.reader-turn-overlay[data-anim="spine"][data-hinge="right"] .turn-leaf {
+  transform-origin: right center;
+  animation-name: turnSpineRight;
+}
+.reader-turn-overlay[data-anim="spine"] .turn-spine-shadow {
+  animation: spineShadowFade var(--turn-ms, 620ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.reader-turn-overlay[data-anim="spine"] .turn-cast-shadow:not(.far) {
+  animation: turnCastSoft var(--turn-ms, 620ms) ease-out forwards;
+}
+.reader-turn-overlay[data-anim="spine"] .turn-curl-highlight {
+  animation: spineGlint var(--turn-ms, 620ms) ease-out forwards;
+}
+@keyframes turnSpineLeft {
+  0% { transform: rotateY(0deg) rotateX(0deg); }
+  55% { transform: rotateY(-46deg) rotateX(2.5deg); }
+  100% { transform: rotateY(-92deg) rotateX(0deg); }
+}
+@keyframes turnSpineRight {
+  0% { transform: rotateY(0deg) rotateX(0deg); }
+  55% { transform: rotateY(46deg) rotateX(2.5deg); }
+  100% { transform: rotateY(92deg) rotateX(0deg); }
+}
+@keyframes spineShadowFade { 0% { opacity: 0.95; } 100% { opacity: 0; } }
+@keyframes spineGlint { 0% { opacity: 0; } 30% { opacity: 0.35; } 100% { opacity: 0; } }
+
+/* 3. slide 平滑平移：旧页滑出，新页 translate3d 推入 */
+.reader-turn-overlay[data-anim="slide"] .turn-leaf {
+  animation: slideOutLeft var(--turn-ms, 360ms) cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+.reader-turn-overlay[data-anim="slide"][data-hinge="right"] .turn-leaf { animation-name: slideOutRight; }
+.reader-turn-overlay[data-anim="slide"] .turn-cast-shadow:not(.far) {
+  animation: slideCast var(--turn-ms, 360ms) ease-out forwards;
+}
+@keyframes slideOutLeft { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-104%, 0, 0); } }
+@keyframes slideOutRight { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(104%, 0, 0); } }
+@keyframes slideCast { 0% { opacity: 0; } 50% { opacity: 0.6; } 100% { opacity: 0; } }
+
+/* 4. cover 覆盖叠页：向前新页盖上（舞台推入）；翻回时上层揭开露出下层 */
+.reader-turn-overlay[data-anim="cover"][data-dir="prev"] .turn-leaf {
+  animation: coverLiftRight var(--turn-ms, 420ms) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+.reader-turn-overlay[data-anim="cover"][data-dir="prev"][data-hinge="left"] .turn-leaf { animation-name: coverLiftLeft; }
+.reader-turn-overlay[data-anim="cover"] .turn-cast-shadow:not(.far) {
+  animation: coverCast var(--turn-ms, 420ms) ease-out forwards;
+}
+.reader-turn-overlay[data-anim="cover"][data-dir="prev"] .turn-spine-shadow {
+  animation: slideCast var(--turn-ms, 420ms) ease-out forwards;
+}
+@keyframes coverLiftRight { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(104%, 0, 0); } }
+@keyframes coverLiftLeft { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-104%, 0, 0); } }
+@keyframes coverCast { 0% { opacity: 0; } 60% { opacity: 0.6; } 100% { opacity: 0.6; } }
+
+.tap-hint {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 28px;
+  color: rgba(255, 255, 255, 0.24);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+}
+.tap-zone.prev .tap-hint { left: 12px; }
+.tap-zone.next .tap-hint { right: 12px; }
+.reader-viewport.idle .tap-hint {
+  opacity: 1;
+  animation: tapHintFade 1.8s ease-out 0.9s forwards;
+}
+@keyframes tapHintFade {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 .tap-zone {
-  position: absolute; top: 0; bottom: 0; width: 30%; z-index: 5; cursor: pointer;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  z-index: 5;
+  cursor: pointer;
 }
 .tap-zone.prev { left: 0; }
 .tap-zone.next { right: 0; }
 
 .reader-bottombar {
-  display: flex; align-items: center; padding: 10px 16px 14px; gap: 12px;
-  background: rgba(0,0,0,0.7); backdrop-filter: blur(12px); z-index: 10;
-  transition: transform 0.3s ease;
+  display: flex;
+  align-items: center;
+  padding: 10px 16px max(14px, env(safe-area-inset-bottom));
+  gap: 12px;
+  background: var(--reader-glass, rgba(16, 16, 20, 0.72));
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border-top: 0.5px solid rgba(255, 255, 255, 0.10);
+  z-index: 10;
+  transition: transform 0.28s var(--spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 0.22s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
-.reader-bottombar.hidden { transform: translateY(100%); }
+.reader-bottombar.hidden {
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
 
 .page-slider {
-  flex: 1; -webkit-appearance: none; appearance: none; height: 4px;
-  background: rgba(255,255,255,0.15); border-radius: 2px; outline: none;
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  outline: none;
 }
 .page-slider::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
-  background: #0a84ff; cursor: pointer; border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  cursor: pointer;
+  border: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
+  transition: transform 0.12s var(--ease-out, ease-out);
+}
+.page-slider::-webkit-slider-thumb:active {
+  transform: scale(1.18);
 }
 
 .bottombar-actions { display: flex; align-items: center; gap: 4px; }
 .bottombar-btn {
-  width: 32px; height: 32px; border-radius: 6px; border: none;
-  background: transparent; color: rgba(255,255,255,0.7); cursor: pointer;
-  display: flex; align-items: center; justify-content: center; font-size: 16px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.74);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  transition: transform 0.12s var(--ease-out, ease-out), background-color 0.16s ease, color 0.16s ease;
 }
-.bottombar-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
+.bottombar-btn:active { transform: scale(0.91); }
+@media (hover: hover) and (pointer: fine) {
+  .bottombar-btn:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
+}
 
 .zoom-indicator {
-  position: absolute; top: 60px; left: 50%; transform: translateX(-50%);
-  background: rgba(0,0,0,0.75); color: #fff; padding: 6px 14px;
-  border-radius: 20px; font-size: 12px; z-index: 20; pointer-events: none;
-  opacity: 0; transition: opacity 0.2s;
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(22, 22, 26, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
 }
 .zoom-indicator.show { opacity: 1; transition: opacity 0s; }
 
+/* Next Chapter Floating Pill */
+.next-chapter-entry {
+  position: absolute;
+  left: 50%;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: rgba(24, 24, 28, 0.82);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  transition: transform 0.14s var(--ease-out, ease-out), opacity 0.2s ease-out;
+  animation: nextEntryIn 0.24s var(--spring, cubic-bezier(0.32, 0.72, 0, 1)) both;
+}
+.next-chapter-entry:active { transform: translateX(-50%) scale(0.96); }
+.next-chapter-entry .next-hint { color: rgba(255, 255, 255, 0.58); font-size: 12px; white-space: nowrap; }
+.next-chapter-entry .next-title {
+  font-weight: 600;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.next-chapter-entry .next-arrow { color: #0A84FF; font-weight: 700; }
+@keyframes nextEntryIn {
+  from { opacity: 0; transform: translate3d(-50%, 8px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
+}
+
+.prefetch-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #0a84ff;
+  border-radius: 50%;
+  animation: prefetchSpin 0.7s linear infinite;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+@keyframes prefetchSpin { to { transform: rotate(360deg); } }
+
 .reader-loading {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  background: #000; z-index: 15;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--reader-bg, #000);
+  z-index: 15;
 }
 .reader-loading .spinner {
-  width: 36px; height: 36px; border: 3px solid rgba(255,255,255,0.1);
-  border-top-color: #0a84ff; border-radius: 50%; animation: spin 0.7s linear infinite;
+  width: 34px;
+  height: 34px;
+  border: 2.5px solid rgba(255, 255, 255, 0.14);
+  border-top-color: #0a84ff;
+  border-radius: 50%;
+  animation: spin 0.68s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.webtoon-container {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100%;
+}
+.webtoon-container canvas { width: 100%; height: auto; display: block; }
 
 .reader-viewport.scroll-mode {
   display: block;
@@ -111,10 +631,7 @@
   touch-action: pan-y;
   scroll-snap-type: y mandatory;
 }
-.scroll-pages {
-  display: block;
-  height: 100%;
-}
+.scroll-pages { display: block; height: 100%; }
 .scroll-page {
   width: 100%;
   height: 100%;
@@ -124,73 +641,109 @@
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
-.scroll-page canvas {
-  max-width: 100%;
-  max-height: 100%;
-  width: auto;
-  height: auto;
-  object-fit: contain;
-}
-.scroll-page-placeholder {
-  width: 70%;
-  height: 80%;
-  border-radius: 8px;
-}
+.scroll-page canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
+.scroll-page-placeholder { width: 70%; height: 80%; border-radius: 8px; }
 
+/* EPUB Reader & Sidebars */
 .epub-reader {
-  position: fixed; inset: 0; background: #1a1a22;
-  display: flex; flex-direction: column; z-index: 1000;
+  position: fixed;
+  inset: 0;
+  background: #18181f;
+  display: flex;
+  flex-direction: column;
+  z-index: 1000;
 }
-
 .epub-topbar {
-  display: flex; align-items: center; padding: 8px 12px; gap: 10px;
-  background: rgba(26,26,34,0.9); backdrop-filter: blur(12px); z-index: 10;
-  border-bottom: 1px solid rgba(255,255,255,0.06);
+  display: flex;
+  align-items: center;
+  padding: max(8px, env(safe-area-inset-top)) 14px 8px;
+  gap: 10px;
+  background: rgba(24, 24, 31, 0.84);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  z-index: 10;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
 }
 .epub-topbar .back-btn {
   width: 36px; height: 36px; border-radius: 50%; border: none;
-  background: rgba(255,255,255,0.08); color: #fff; cursor: pointer;
+  background: rgba(255, 255, 255, 0.09); color: #fff; cursor: pointer;
   display: flex; align-items: center; justify-content: center; font-size: 18px;
+  transition: transform 0.12s ease-out;
 }
-.epub-topbar .comic-title { flex: 1; font-size: 14px; font-weight: 500; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.epub-topbar .chapter-info { font-size: 12px; color: rgba(255,255,255,0.5); white-space: nowrap; }
+.epub-topbar .back-btn:active { transform: scale(0.91); }
+.epub-topbar .comic-title { flex: 1; font-size: 14px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epub-topbar .chapter-info { font-size: 12px; color: rgba(255, 255, 255, 0.55); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .epub-body { flex: 1; display: flex; position: relative; overflow: hidden; }
 
-.epub-sidebar {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 280px;
-  background: rgba(22,22,30,0.98); z-index: 20;
-  transform: translateX(-100%); transition: transform 0.25s ease;
-  display: flex; flex-direction: column;
-  border-right: 1px solid rgba(255,255,255,0.06);
+.epub-sidebar,
+.pdf-sidebar {
+  width: 284px;
+  background: rgba(22, 22, 28, 0.92);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 0.28s var(--spring, cubic-bezier(0.32, 0.72, 0, 1));
+  display: flex;
+  flex-direction: column;
+  border-right: 0.5px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.42);
 }
-.epub-sidebar.open { transform: translateX(0); }
+.epub-sidebar { position: absolute; left: 0; top: 0; bottom: 0; z-index: 20; }
+.pdf-sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 100; }
+.epub-sidebar.open,
+.pdf-sidebar.open { transform: translate3d(0, 0, 0); }
 
-.epub-sidebar-header {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 16px; border-bottom: 1px solid rgba(255,255,255,0.06);
-  font-size: 15px; font-weight: 600; color: #fff;
+.epub-sidebar-header,
+.pdf-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
 }
-.epub-toc { flex: 1; overflow-y: auto; padding: 8px 0; }
-.epub-toc-item {
-  display: flex; align-items: center; gap: 12px; padding: 10px 16px;
-  cursor: pointer; color: rgba(255,255,255,0.6); font-size: 13px;
-  transition: all 0.15s;
+.pdf-sidebar-header .tool-btn {
+  width: 32px; height: 32px; border-radius: 8px; border: none;
+  background: transparent; color: rgba(255, 255, 255, 0.72); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; font-size: 16px;
 }
-.epub-toc-item:hover { background: rgba(255,255,255,0.04); color: #fff; }
-.epub-toc-item.active { background: rgba(10,132,255,0.12); color: #0a84ff; }
+.epub-toc,
+.pdf-toc { flex: 1; overflow-y: auto; padding: 8px 6px; }
+
+.epub-toc-item,
+.pdf-toc-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.64);
+  font-size: 13px;
+  transition: background-color 0.15s ease-out, color 0.15s ease-out;
+}
+@media (hover: hover) and (pointer: fine) {
+  .epub-toc-item:hover,
+  .pdf-toc-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+}
+.epub-toc-item.active,
+.pdf-toc-item.active { background: rgba(10, 132, 255, 0.16); color: #409CFF; font-weight: 500; }
 
 .epub-toc-index {
   width: 24px; height: 24px; border-radius: 50%;
-  background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center;
-  font-size: 11px; flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.07); display: flex; align-items: center; justify-content: center;
+  font-size: 11px; flex-shrink: 0; font-variant-numeric: tabular-nums;
 }
 .epub-toc-item.active .epub-toc-index { background: #0a84ff; color: #fff; }
-.epub-toc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epub-toc-title, .pdf-toc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdf-toc-index { color: #0a84ff; font-size: 11px; font-weight: 600; flex-shrink: 0; min-width: 20px; font-variant-numeric: tabular-nums; }
 
 .epub-content-wrapper { flex: 1; display: flex; position: relative; }
 .epub-content { flex: 1; overflow: hidden; position: relative; z-index: 1; }
-.epub-content iframe { background: #1a1a22; }
+.epub-content iframe { background: #18181f; }
 
 .epub-tap-zone {
   position: absolute; top: 0; bottom: 0; z-index: 5; cursor: pointer;
@@ -200,97 +753,80 @@
 .epub-tap-zone.next { right: 0; }
 
 .epub-bottombar {
-  display: flex; align-items: center; padding: 10px 16px 14px; gap: 6px;
-  background: rgba(26,26,34,0.9); backdrop-filter: blur(12px); z-index: 10;
-  border-top: 1px solid rgba(255,255,255,0.06);
+  display: flex;
+  align-items: center;
+  padding: 10px 16px max(14px, env(safe-area-inset-bottom));
+  gap: 6px;
+  background: rgba(24, 24, 31, 0.84);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  z-index: 10;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.08);
 }
-.epub-sep {
-  color: rgba(255,255,255,0.12); font-size: 14px; margin: 0 4px;
-  user-select: none;
-}
-.epub-font-label { font-size: 11px; color: rgba(255,255,255,0.5); min-width: 36px; text-align: center; }
-.epub-progress { font-size: 12px; color: rgba(255,255,255,0.5); white-space: nowrap; }
+.epub-sep { color: rgba(255, 255, 255, 0.14); font-size: 14px; margin: 0 4px; user-select: none; }
+.epub-font-label { font-size: 11px; color: rgba(255, 255, 255, 0.55); min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; }
+.epub-progress { font-size: 12px; color: rgba(255, 255, 255, 0.55); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 640px) {
-  .reader-topbar { padding: 6px 10px; }
-  .reader-bottombar { padding: 8px 12px 12px; }
+  .reader-topbar { padding: max(6px, env(safe-area-inset-top)) 10px 6px; }
+  .reader-bottombar { padding: 8px 12px max(12px, env(safe-area-inset-bottom)); }
   .tap-zone { width: 40%; }
-  .epub-sidebar { width: 260px; }
-  .pdf-sidebar { width: 260px; }
+  .epub-sidebar, .pdf-sidebar { width: 264px; }
 }
 
-.pdf-sidebar {
-  position: fixed; top: 0; left: 0; bottom: 0; width: 280px;
-  background: rgba(22,22,30,0.98); z-index: 100;
-  backdrop-filter: blur(20px);
-  transform: translateX(-100%); transition: transform 0.25s ease;
-  display: flex; flex-direction: column;
-  border-right: 1px solid rgba(255,255,255,0.06);
-  box-shadow: 0 0 30px rgba(0,0,0,0.4);
-}
-.pdf-sidebar.open { transform: translateX(0); }
-
-.pdf-sidebar-header {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 16px; border-bottom: 1px solid rgba(255,255,255,0.06);
-  font-size: 15px; font-weight: 600; color: #fff;
-}
-.pdf-sidebar-header .tool-btn {
-  width: 32px; height: 32px; border-radius: 6px; border: none;
-  background: transparent; color: rgba(255,255,255,0.7); cursor: pointer;
-  display: flex; align-items: center; justify-content: center; font-size: 16px;
-}
-.pdf-sidebar-header .tool-btn:hover { background: rgba(255,255,255,0.1); color: #fff; }
-
-.pdf-toc { flex: 1; overflow-y: auto; padding: 8px 0; }
-.pdf-toc-item {
-  display: flex; align-items: center; gap: 10px; padding: 10px 16px;
-  cursor: pointer; color: rgba(255,255,255,0.6); font-size: 13px;
-  transition: all 0.15s;
-}
-.pdf-toc-item:hover { background: rgba(255,255,255,0.04); color: #fff; }
-.pdf-toc-item.active { background: rgba(10,132,255,0.12); color: #0a84ff; }
-.pdf-toc-index { color: #0a84ff; font-size: 11px; font-weight: 600; flex-shrink: 0; min-width: 20px; }
-.pdf-toc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
+/* Detail Chapter Grid (clean Apple tint instead of neon purple gradient) */
 .detail-chapter-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
   gap: 8px;
 }
 .detail-chapter-item {
-  display: flex; flex-direction: column; gap: 4px; justify-content: center;
-  padding: 10px 8px; min-height: 42px;
-  border-radius: 10px; text-align: center; cursor: pointer;
-  background: var(--bg-card, rgba(255,255,255,0.06));
-  border: 1px solid var(--border, rgba(255,255,255,0.06));
-  transition: background 0.2s, transform 0.15s, border-color 0.2s, box-shadow 0.2s;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: center;
+  padding: 10px 8px;
+  min-height: 44px;
+  border-radius: 12px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--bg-card);
+  border: 0.5px solid var(--glass-border);
+  transition: background-color 0.18s var(--ease-out), transform 0.12s var(--ease-out), border-color 0.18s var(--ease-out);
 }
-.detail-chapter-item:hover {
-  background: linear-gradient(135deg, var(--accent, #0A84FF), #7c6cf0);
-  border-color: transparent; color: #fff;
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(10,132,255,0.25);
+.detail-chapter-item:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) and (pointer: fine) {
+  .detail-chapter-item:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
 }
 .detail-chapter-title {
-  font-size: 12px; color: var(--text-primary, #fff);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.detail-chapter-item:hover .detail-chapter-title { color: #fff; }
-.detail-chapter-no { font-size: 11px; color: var(--accent, #0A84FF); font-weight: 600; }
-.detail-chapter-item:hover .detail-chapter-no { color: rgba(255,255,255,0.9); }
+.detail-chapter-no {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 
 .series-entry { position: relative; }
 .series-badge {
   position: absolute; top: 6px; right: 6px;
-  background: rgba(0,0,0,0.65); color: #fff;
+  background: rgba(16, 16, 20, 0.68); color: #fff;
   font-size: 11px; font-weight: 600;
-  padding: 2px 7px; border-radius: 20px;
-  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
-  letter-spacing: 0.3px;
+  padding: 2px 7px; border-radius: 999px;
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .series-entry .title { font-size: 13px; line-height: 1.35; }
-.series-entry:hover { transform: translateY(-1px); }
 
 .series-header {
   display: flex;
@@ -299,22 +835,22 @@
   margin-top: 28px;
   margin-bottom: 12px;
   padding-bottom: 6px;
-  border-bottom: 2px solid rgba(255,255,255,0.08);
+  border-bottom: 0.5px solid var(--border);
 }
 .series-header h2 {
   font-size: 20px;
   font-weight: 700;
+  letter-spacing: -0.015em;
   margin: 0;
-  color: var(--text-main, #fff);
+  color: var(--text-main);
 }
 .series-header .count {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-sub, rgba(255,255,255,0.55));
+  color: var(--text-sub);
 }
-[data-theme="light"] .series-header h2 { color: var(--text-main, #1a1a1a); }
-[data-theme="light"] .series-header { border-bottom-color: rgba(0,0,0,0.08); }
 
+/* Floating Reader Back Button */
 .reader-floating-back {
   position: fixed;
   top: max(16px, env(safe-area-inset-top));
@@ -323,55 +859,41 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: rgba(20, 20, 24, 0.65);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+  background: rgba(22, 22, 26, 0.68);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #ffffff;
   cursor: pointer;
-  opacity: 0.85;
-  transition: opacity 0.4s cubic-bezier(0.25, 1, 0.5, 1), transform 0.2s ease, background 0.2s ease;
+  opacity: 0.88;
+  transition: opacity 0.3s var(--ease-out, ease-out), transform 0.14s var(--ease-out, ease-out), background-color 0.18s ease-out;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-
-.reader-floating-back:hover {
-  opacity: 1 !important;
-  transform: scale(1.06);
-  background: rgba(30, 30, 36, 0.85);
+@media (hover: hover) and (pointer: fine) {
+  .reader-floating-back:hover {
+    opacity: 1 !important;
+    background: rgba(34, 34, 40, 0.86);
+  }
 }
-
-.reader-floating-back:active {
-  transform: scale(0.92);
-}
-
-.reader-floating-back.ghost {
-  opacity: 0.12;
-}
-
+.reader-floating-back:active { transform: scale(0.91); }
+.reader-floating-back.ghost { opacity: 0.14; }
 .reader-floating-back svg {
-  width: 20px;
-  height: 20px;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  fill: none;
+  width: 20px; height: 20px; stroke: currentColor; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round; fill: none;
 }
 
 #reader.exiting {
   opacity: 0 !important;
+  transform: scale(0.965) !important;
   pointer-events: none !important;
-  transition: opacity 0.15s ease-out !important;
+  transition: opacity 0.22s cubic-bezier(0.4, 0, 1, 1), transform 0.22s cubic-bezier(0.4, 0, 1, 1) !important;
 }
-
-#readerFloatingBack {
-  display: none;
-}
+#readerFloatingBack { display: none; }
 
 body.reader-mode .page,
 body.reader-mode .header-container,
@@ -382,6 +904,7 @@ body.reader-mode .ambient-bg {
   display: none !important;
 }
 
+/* EPUB Annotations & AI Summary */
 #epubBtnAnnot { position: relative; }
 .annot-badge {
   position: absolute; top: -5px; right: -5px;
@@ -389,19 +912,18 @@ body.reader-mode .ambient-bg {
   background: #5e5ce6; color: #fff; font-size: 10px; line-height: 15px;
   border-radius: 8px; text-align: center; display: none; box-sizing: border-box;
 }
-
 .epub-tabs { display: inline-flex; gap: 14px; }
 .epub-tab {
   font-size: 14px; color: #8b8b96; cursor: pointer; padding: 2px 0;
-  border-bottom: 2px solid transparent; transition: color .2s, border-color .2s;
+  border-bottom: 2px solid transparent; transition: color 0.18s ease-out, border-color 0.18s ease-out;
 }
-.epub-tab.active { color: #e8e8ec; border-bottom-color: #5e5ce6; }
+.epub-tab.active { color: #e8e8ec; border-bottom-color: #0a84ff; }
 
 .epub-notes { flex: 1; overflow-y: auto; padding: 10px 12px; }
 .epub-note-empty { color: #7a7a86; font-size: 13px; line-height: 1.7; padding: 20px 6px; }
 .epub-note-item {
-  background: rgba(255,255,255,0.04); border-radius: 8px; padding: 9px 10px;
-  margin-bottom: 9px; border: 1px solid rgba(255,255,255,0.05);
+  background: rgba(255, 255, 255, 0.04); border-radius: 10px; padding: 10px 12px;
+  margin-bottom: 9px; border: 0.5px solid rgba(255, 255, 255, 0.07);
 }
 .epub-note-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
 .epub-note-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
@@ -410,61 +932,60 @@ body.reader-mode .ambient-bg {
 .epub-note-del:hover { color: #ff6b6b; }
 .epub-note-quote {
   font-size: 13px; color: #c9c9d2; line-height: 1.6; cursor: pointer;
-  border-left: 2px solid rgba(94,92,230,0.5); padding-left: 8px; margin-bottom: 5px;
+  border-left: 2px solid rgba(10, 132, 255, 0.55); padding-left: 8px; margin-bottom: 5px;
 }
 .epub-note-quote:hover { color: #e8e8ec; }
 .epub-note-text { font-size: 13px; color: #a8a8b4; line-height: 1.6; margin-top: 4px; }
 
 .annot-toolbar {
   position: fixed; z-index: 10050; display: flex; align-items: center; gap: 8px;
-  background: #26262e; border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 10px; padding: 7px 10px; box-shadow: 0 6px 24px rgba(0,0,0,0.45);
+  background: rgba(34, 34, 42, 0.90); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px; padding: 7px 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
 }
 .annot-dot {
-  width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25);
-  cursor: pointer; padding: 0; transition: transform .12s;
+  width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.28);
+  cursor: pointer; padding: 0; transition: transform 0.12s ease-out;
 }
-.annot-dot:hover { transform: scale(1.12); }
+.annot-dot:active { transform: scale(0.92); }
 .annot-act {
-  background: #5e5ce6; color: #fff; border: none; border-radius: 7px;
-  padding: 5px 10px; font-size: 12px; cursor: pointer; margin-left: 2px;
+  background: #0a84ff; color: #fff; border: none; border-radius: 8px;
+  padding: 5px 10px; font-size: 12px; font-weight: 500; cursor: pointer; margin-left: 2px;
 }
 
 .annot-editor {
   position: fixed; z-index: 10060; left: 50%; bottom: 76px; transform: translateX(-50%);
-  width: min(560px, 92vw); background: #202028; border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px;
-  box-shadow: 0 10px 36px rgba(0,0,0,0.5); box-sizing: border-box;
+  width: min(560px, 92vw); background: rgba(28, 28, 36, 0.94);
+  backdrop-filter: blur(28px); -webkit-backdrop-filter: blur(28px);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.52); box-sizing: border-box;
 }
 .annot-editor-quote {
   font-size: 12px; color: #9a9aa6; line-height: 1.6; max-height: 60px; overflow: hidden;
-  border-left: 2px solid rgba(94,92,230,0.6); padding-left: 8px;
+  border-left: 2px solid rgba(10, 132, 255, 0.65); padding-left: 8px;
 }
 .annot-editor textarea {
   width: 100%; min-height: 62px; resize: vertical; box-sizing: border-box;
-  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
-  border-radius: 8px; color: #e8e8ec; font-size: 14px; line-height: 1.6;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 10px; color: #e8e8ec; font-size: 14px; line-height: 1.6;
   padding: 8px 10px; font-family: inherit; outline: none;
 }
+.annot-editor textarea:focus { border-color: #0a84ff; }
 .annot-editor-actions { display: flex; justify-content: flex-end; gap: 9px; }
 .annot-btn {
-  background: rgba(255,255,255,0.08); color: #d8d8e0; border: none; border-radius: 7px;
-  padding: 6px 14px; font-size: 13px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.10); color: #d8d8e0; border: none; border-radius: 9px;
+  padding: 7px 14px; font-size: 13px; font-weight: 500; cursor: pointer;
 }
-.annot-btn.primary { background: #5e5ce6; color: #fff; }
-.annot-btn.danger { background: rgba(255,92,92,0.16); color: #ff8080; }
-.annot-btn.danger:hover { background: rgba(255,92,92,0.26); }
-.annot-btn:hover { filter: brightness(1.12); }
-.annot-act.ghost {
-  background: rgba(255,92,92,0.16); color: #ff9090; margin-left: 0;
-}
-.annot-act.ghost:hover { background: rgba(255,92,92,0.26); }
+.annot-btn.primary { background: #0a84ff; color: #fff; font-weight: 600; }
+.annot-btn.danger { background: rgba(255, 69, 58, 0.16); color: #ff8080; }
+.annot-act.ghost { background: rgba(255, 69, 58, 0.16); color: #ff9090; margin-left: 0; }
 
 .epub-summary { flex: 1; overflow-y: auto; padding: 12px 13px 20px; }
 .sum-loading { color: #7a7a86; font-size: 13px; padding: 18px 4px; }
 .sum-head {
   font-size: 15px; font-weight: 600; color: #ececf2; line-height: 1.5;
-  padding-bottom: 9px; margin-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  padding-bottom: 9px; margin-bottom: 10px; border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
 }
 .sum-sec { margin-bottom: 15px; }
 .sum-sec-t { font-size: 12px; color: #9a9aa6; margin-bottom: 7px; letter-spacing: .3px; }
@@ -474,12 +995,12 @@ body.reader-mode .ambient-bg {
 .sum-fw li { font-size: 12.5px; color: #a8a8b4; line-height: 1.75; }
 .sum-cpt {
   font-size: 12.5px; color: #a8a8b4; line-height: 1.75; margin-bottom: 7px;
-  padding-left: 9px; border-left: 2px solid rgba(94,92,230,0.45);
+  padding-left: 9px; border-left: 2px solid rgba(10, 132, 255, 0.48);
 }
 .sum-cpt b { color: #d8d8e2; margin-right: 6px; }
 .sum-law {
   font-size: 12.5px; line-height: 1.7; margin-bottom: 8px; padding: 7px 9px;
-  background: rgba(255,255,255,0.035); border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035); border-radius: 8px;
 }
 .sum-law-n { color: #f0c674; font-weight: 600; }
 .sum-law-a { color: #8ce99a; margin-left: 7px; }
@@ -491,6 +1012,604 @@ body.reader-mode .ambient-bg {
 .sum-tips li { font-size: 12.5px; color: #d0a0a0; line-height: 1.75; margin-bottom: 3px; }
 .sum-foot {
   font-size: 11px; color: #6a6a76; line-height: 1.6; margin-top: 14px;
-  padding-top: 9px; border-top: 1px solid rgba(255,255,255,0.06);
+  padding-top: 9px; border-top: 0.5px solid rgba(255, 255, 255, 0.06);
 }
 #epubBtnSum { font-size: 11px; font-weight: 700; letter-spacing: .5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-fade-in, .next-chapter-entry { animation: none !important; }
+  .reader-topbar, .reader-bottombar, .epub-sidebar, .pdf-sidebar { transition-duration: 0.01ms !important; }
+}
+
+/* ==========================================================================
+   Wenku8 奶白档案风 · 极简悬浮阅读器（1:1 对齐 Wenku8_Flutter reader.png）
+   严格作用域隔离：全部限定在 [data-design="wenku"] 之下；apple 模式下这一段等于不存在。
+   三件套：42px 圆形返回钮 / 居中书名 + 等宽副标 / 42px 圆形 AA 钮 → 浮动设置卡；
+            底部居中 52px 白玻璃胶囊（← | 📖 页码 | →）→ 快速拖条。
+   DOM 由 reader.js 在 wenku 模式下输出，并带 .wk-reader-only（非文库风时由 wenku-theme.css 首条规则隐藏）。
+   ========================================================================== */
+[data-design="wenku"] .reader-container,
+[data-design="wenku"] .epub-reader {
+  --wk-r-glass: var(--wk-glass, rgba(254, 253, 248, 0.88));
+  --wk-r-heavy: var(--wk-glass-heavy, rgba(254, 253, 248, 0.96));
+  --wk-r-line: var(--wk-glass-line, rgba(255, 255, 255, 0.75));
+  --wk-r-lens: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 0 0 0.5px var(--wk-r-line);
+  --wk-r-float: 0 6px 24px rgba(0, 0, 0, 0.08), inset 0 1px 0 var(--wk-r-line);
+  font-family: var(--wk-font-sans, -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif);
+}
+
+/* ---------- 顶栏：去通栏背景，仅保留悬浮按钮与居中标题 ---------- */
+[data-design="wenku"] .reader-topbar,
+[data-design="wenku"] .epub-topbar {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+  padding: max(12px, env(safe-area-inset-top)) 16px 8px;
+  gap: 10px;
+  color: var(--wk-ink, #1C1B18);
+}
+/* 图片阅读器：顶栏悬浮在舞台之上，页面可用满幅高度 */
+[data-design="wenku"] .reader-topbar { position: absolute; top: 0; left: 0; right: 0; justify-content: space-between; pointer-events: none; }
+[data-design="wenku"] .reader-topbar > * { pointer-events: auto; }
+[data-design="wenku"] .reader-topbar .wk-reader-center {
+  flex: 0 1 auto;
+  max-width: min(56vw, 420px);
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: var(--wk-r-glass);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--wk-r-lens);
+}
+[data-design="wenku"] .epub-topbar { padding-bottom: 4px; }
+
+/* 42×42 圆形返回钮 ‹ 与 AA 钮 */
+[data-design="wenku"] .reader-topbar .back-btn,
+[data-design="wenku"] .epub-topbar .back-btn,
+[data-design="wenku"] .wk-reader-aa {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--wk-r-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--wk-ink, #1C1B18);
+  box-shadow: var(--wk-r-lens);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease-out, ease-out), background-color 0.16s ease, color 0.16s ease;
+}
+[data-design="wenku"] .reader-topbar .back-btn:active,
+[data-design="wenku"] .epub-topbar .back-btn:active,
+[data-design="wenku"] .wk-reader-aa:active { transform: scale(0.92); }
+[data-design="wenku"] .wk-reader-aa { font-size: 13px; font-weight: 800; letter-spacing: -0.02em; }
+[data-design="wenku"] .wk-reader-aa[aria-expanded="true"] { background: var(--wk-ink, #1C1B18); color: var(--wk-bg, #F4F3EF); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .reader-topbar .back-btn:hover,
+  [data-design="wenku"] .epub-topbar .back-btn:hover,
+  [data-design="wenku"] .wk-reader-aa:hover { background: var(--wk-r-heavy); color: var(--wk-ink, #1C1B18); }
+  [data-design="wenku"] .wk-reader-aa[aria-expanded="true"]:hover { background: var(--wk-ink, #1C1B18); color: var(--wk-bg, #F4F3EF); }
+}
+
+/* 居中：书名 + 等宽副标 READ / WK-{id} */
+[data-design="wenku"] .wk-reader-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  text-align: center;
+}
+[data-design="wenku"] .wk-reader-title {
+  display: block;
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  color: var(--wk-ink, #1C1B18);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] .wk-reader-sub {
+  display: block;
+  font-family: var(--wk-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--wk-code, #8A8882);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* 原横跨全屏的厚重底栏在 wenku 模式下隐藏 */
+[data-design="wenku"] .reader-bottombar,
+[data-design="wenku"] .epub-bottombar { display: none !important; }
+
+/* ---------- 舞台与浮层对齐奶白纸面 ---------- */
+[data-design="wenku"] .reader-viewport canvas,
+[data-design="wenku"] .reader-viewport img.page-image,
+[data-design="wenku"] .reader-book-stage canvas,
+[data-design="wenku"] .reader-book-stage img.page-image,
+[data-design="wenku"] .turn-leaf {
+  box-shadow: 0 10px 30px rgba(28, 27, 24, 0.14), 0 0 0 0.5px var(--wk-line, rgba(28, 27, 24, 0.10));
+  border-radius: 2px;
+}
+[data-design="wenku"] .tap-hint { color: var(--wk-ink, #1C1B18); opacity: 0.22; }
+[data-design="wenku"] .reader-book-stage .page-error {
+  color: var(--wk-ink, #1C1B18);
+  background: var(--wk-r-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 999px;
+  font-family: inherit;
+}
+[data-design="wenku"] .reader-loading { background: var(--reader-bg, var(--wk-bg, #F4F3EF)); }
+[data-design="wenku"] .reader-loading .spinner { border-color: var(--wk-raised, #EAE8E0); border-top-color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .prefetch-spinner { border-color: var(--wk-raised, #EAE8E0); border-top-color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .zoom-indicator {
+  top: 68px;
+  background: var(--wk-ink, #1C1B18);
+  color: var(--wk-bg, #F4F3EF);
+  border: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  font-family: inherit;
+  font-weight: 600;
+}
+[data-design="wenku"] .next-chapter-entry {
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  background: var(--wk-r-glass);
+  color: var(--wk-ink, #1C1B18);
+  border: 0;
+  backdrop-filter: blur(20px) saturate(125%);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  box-shadow: var(--wk-r-float);
+  font-family: inherit;
+}
+[data-design="wenku"] .next-chapter-entry .next-hint { color: var(--wk-muted, #6E6D68); }
+[data-design="wenku"] .next-chapter-entry .next-arrow { color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .reader-floating-back {
+  background: var(--wk-r-glass, rgba(254, 253, 248, 0.88));
+  color: var(--wk-ink, #1C1B18);
+  border: 0;
+  box-shadow: var(--wk-r-lens, 0 2px 10px rgba(0, 0, 0, 0.06));
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .reader-floating-back:hover { background: var(--wk-r-heavy, rgba(254, 253, 248, 0.96)); }
+}
+[data-design="wenku"] .scroll-page-placeholder { border-radius: 3px; background: var(--wk-raised, #EAE8E0) !important; }
+
+/* ---------- 底部居中迷你三格白玻璃胶囊 .wk-reader-pill ---------- */
+[data-design="wenku"] .wk-reader-pill {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--wk-r-glass);
+  backdrop-filter: blur(20px) saturate(125%);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  box-shadow: var(--wk-r-float);
+  color: var(--wk-ink, #1C1B18);
+  z-index: 12;
+  font-family: inherit;
+  transition: transform 0.28s var(--spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity 0.22s var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+[data-design="wenku"] .wk-reader-pill.hidden {
+  transform: translate3d(-50%, 130%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+[data-design="wenku"] .wk-pill-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--wk-ink, #1C1B18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease-out, ease-out), background-color 0.16s ease;
+}
+[data-design="wenku"] .wk-pill-btn:active { transform: scale(0.92); }
+[data-design="wenku"] .wk-pill-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 96px;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--wk-ink, #1C1B18);
+  font-family: inherit;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: transform 0.12s var(--ease-out, ease-out);
+}
+[data-design="wenku"] .wk-pill-page:active { transform: scale(0.96); }
+[data-design="wenku"] .wk-pill-ico { width: 11px; height: 11px; margin-bottom: 2px; color: var(--wk-muted, #6E6D68); }
+[data-design="wenku"] .wk-pill-ico.ico { width: 11px; height: 11px; }
+[data-design="wenku"] .wk-pill-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* 页码下方 12×1.5px 细横线：拖条展开时变宽并显主色 */
+[data-design="wenku"] .wk-pill-line {
+  display: block;
+  width: 12px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: var(--wk-ink, #1C1B18);
+  opacity: 0.55;
+  margin-top: 3px;
+  transition: width 0.2s var(--ease-out, ease-out), background-color 0.2s ease, opacity 0.2s ease;
+}
+[data-design="wenku"] .wk-pill-page[aria-expanded="true"] .wk-pill-line { width: 22px; background: var(--wk-accent, #2B6CB0); opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .wk-pill-btn:hover,
+  [data-design="wenku"] .wk-pill-page:hover { background: var(--wk-raised, #EAE8E0); }
+}
+
+/* ---------- 快速拖条 .wk-reader-scrubber（胶囊上方展开） ---------- */
+[data-design="wenku"] .wk-reader-scrubber {
+  position: absolute;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  transform: translate3d(-50%, 8px, 0);
+  width: min(380px, calc(100vw - 32px));
+  padding: 14px 16px 12px;
+  border-radius: 18px;
+  background: var(--wk-r-glass);
+  backdrop-filter: blur(20px) saturate(125%);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.12), inset 0 1px 0 var(--wk-r-line);
+  color: var(--wk-ink, #1C1B18);
+  z-index: 12;
+  opacity: 0;
+  pointer-events: none;
+  font-family: inherit;
+  transition: transform 0.34s cubic-bezier(0.2, 1.08, 0.34, 1), opacity 0.22s ease-out;
+}
+[data-design="wenku"] .wk-reader-scrubber.open {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+  pointer-events: auto;
+}
+[data-design="wenku"] .wk-scrub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-family: var(--wk-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--wk-code, #8A8882);
+}
+[data-design="wenku"] .wk-scrub-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--wk-ink, #1C1B18);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] .wk-scrub-jump {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--wk-raised, #EAE8E0);
+  color: var(--wk-ink, #1C1B18);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+[data-design="wenku"] .wk-scrub-jump:active { transform: scale(0.95); }
+[data-design="wenku"] .wk-scrub-range {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin: 10px 0 4px;
+  border-radius: 999px;
+  background: var(--wk-raised-hi, #E1DED5);
+  outline: none;
+}
+[data-design="wenku"] .wk-scrub-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--wk-ink, #1C1B18);
+  border: 2.5px solid var(--wk-milk, #FEFDF8);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+}
+[data-design="wenku"] .wk-scrub-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--wk-ink, #1C1B18);
+  border: 2.5px solid var(--wk-milk, #FEFDF8);
+  cursor: pointer;
+}
+[data-design="wenku"] .wk-scrub-range:focus-visible { box-shadow: 0 0 0 3px var(--wk-accent-soft, rgba(43, 108, 176, 0.12)); }
+
+/* ---------- 浮动设置卡 .wk-reader-sheet（AA 钮开关） ---------- */
+[data-design="wenku"] .wk-reader-sheet {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+  right: 16px;
+  width: 300px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100% - 160px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 14px 10px;
+  border-radius: 20px;
+  background: var(--wk-r-heavy);
+  backdrop-filter: blur(24px) saturate(125%);
+  -webkit-backdrop-filter: blur(24px) saturate(125%);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--wk-r-line);
+  color: var(--wk-ink, #1C1B18);
+  z-index: 14;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  transform-origin: top right;
+  pointer-events: none;
+  font-family: inherit;
+  transition: transform 0.32s cubic-bezier(0.2, 1.08, 0.34, 1), opacity 0.20s ease-out;
+}
+[data-design="wenku"] .wk-reader-sheet.open {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+[data-design="wenku"] .wk-sheet-sec { padding: 10px 0 4px; border-top: 1px solid var(--wk-line, rgba(28, 27, 24, 0.10)); }
+[data-design="wenku"] .wk-sheet-sec:first-child { border-top: 0; padding-top: 8px; }
+[data-design="wenku"] .wk-sheet-title {
+  margin-bottom: 6px;
+  font-family: var(--wk-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--wk-code, #8A8882);
+}
+[data-design="wenku"] .wk-sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+}
+[data-design="wenku"] .wk-sheet-key { flex: none; font-size: 13px; font-weight: 600; color: var(--wk-ink, #1C1B18); }
+[data-design="wenku"] .wk-sheet-hint {
+  display: inline-block;
+  max-width: 120px;
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--wk-code, #8A8882);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+[data-design="wenku"] .wk-sheet-group { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+[data-design="wenku"] .wk-sheet-val { min-width: 34px; text-align: center; font-family: var(--wk-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; color: var(--wk-ink, #1C1B18); font-variant-numeric: tabular-nums; }
+/* 原顶栏 / 底栏按钮（保留原 DOM ID）在面板内渲染为胶囊 chip */
+[data-design="wenku"] .wk-reader-sheet .tool-btn {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--wk-raised, #EAE8E0);
+  color: var(--wk-ink, #1C1B18);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.12s var(--ease-out, ease-out), background-color 0.16s ease;
+}
+[data-design="wenku"] .wk-reader-sheet .tool-btn:active { transform: scale(0.96); }
+[data-design="wenku"] .wk-reader-sheet .tool-btn .tool-label { font-size: 12.5px; font-weight: 600; line-height: 1; color: inherit; }
+[data-design="wenku"] .wk-reader-sheet .tool-btn .ico { width: 16px; height: 16px; }
+[data-design="wenku"] .wk-reader-sheet .wk-sheet-group .tool-btn { height: 32px; padding: 0 10px; }
+[data-design="wenku"] .wk-reader-sheet #epubBtnSum { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; }
+[data-design="wenku"] .wk-reader-sheet #epubBtnAnnot { position: relative; }
+[data-design="wenku"] .annot-badge { background: var(--wk-accent, #2B6CB0); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .wk-reader-sheet .tool-btn:hover { background: var(--wk-ink, #1C1B18); color: var(--wk-bg, #F4F3EF); }
+}
+@media (max-width: 420px) {
+  [data-design="wenku"] .wk-reader-sheet { right: 12px; }
+  [data-design="wenku"] .wk-sheet-hint { max-width: 84px; }
+}
+
+/* ---------- PDF / EPUB 侧栏：奶白玻璃 ---------- */
+[data-design="wenku"] .pdf-sidebar,
+[data-design="wenku"] .epub-sidebar {
+  background: var(--wk-r-heavy);
+  backdrop-filter: blur(20px) saturate(125%);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  border: 0;
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.14);
+  color: var(--wk-ink, #1C1B18);
+}
+[data-design="wenku"] .pdf-sidebar-header,
+[data-design="wenku"] .epub-sidebar-header {
+  color: var(--wk-ink, #1C1B18);
+  border-bottom-color: var(--wk-line, rgba(28, 27, 24, 0.10));
+  font-family: inherit;
+}
+[data-design="wenku"] .pdf-sidebar-header .tool-btn,
+[data-design="wenku"] .epub-sidebar-header .tool-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--wk-ink, #1C1B18);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .pdf-sidebar-header .tool-btn:hover,
+  [data-design="wenku"] .epub-sidebar-header .tool-btn:hover { background: var(--wk-raised, #EAE8E0); color: var(--wk-ink, #1C1B18); }
+}
+[data-design="wenku"] .pdf-toc-item,
+[data-design="wenku"] .epub-toc-item {
+  color: var(--wk-muted, #6E6D68);
+  border-radius: 10px;
+  font-family: inherit;
+  font-weight: 500;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .pdf-toc-item:hover,
+  [data-design="wenku"] .epub-toc-item:hover { background: var(--wk-raised, #EAE8E0); color: var(--wk-ink, #1C1B18); }
+}
+[data-design="wenku"] .pdf-toc-item.active,
+[data-design="wenku"] .epub-toc-item.active {
+  background: var(--wk-accent-soft, rgba(43, 108, 176, 0.12));
+  color: var(--wk-accent, #2B6CB0);
+  font-weight: 600;
+}
+[data-design="wenku"] .epub-toc-index { background: var(--wk-raised, #EAE8E0); color: var(--wk-muted, #6E6D68); font-weight: 600; }
+[data-design="wenku"] .epub-toc-item.active .epub-toc-index { background: var(--wk-accent, #2B6CB0); color: var(--wk-on-accent, #fff); }
+[data-design="wenku"] .pdf-toc-index { color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .epub-tab { color: var(--wk-muted, #6E6D68); font-family: inherit; font-weight: 600; }
+[data-design="wenku"] .epub-tab.active { color: var(--wk-ink, #1C1B18); border-bottom-color: var(--wk-accent, #2B6CB0); }
+
+/* EPUB 批注列表 / AI 总结面板 */
+[data-design="wenku"] .epub-note-empty,
+[data-design="wenku"] .sum-loading,
+[data-design="wenku"] .sum-foot { color: var(--wk-muted, #6E6D68); }
+[data-design="wenku"] .sum-head { color: var(--wk-ink, #1C1B18); border-bottom-color: var(--wk-line, rgba(28, 27, 24, 0.10)); font-family: inherit; }
+[data-design="wenku"] .sum-sec-t { color: var(--wk-code, #8A8882); font-weight: 700; letter-spacing: 0.08em; }
+[data-design="wenku"] .sum-fw-t,
+[data-design="wenku"] .sum-q,
+[data-design="wenku"] .sum-cpt b { color: var(--wk-ink, #1C1B18); }
+[data-design="wenku"] .sum-fw li,
+[data-design="wenku"] .sum-cpt,
+[data-design="wenku"] .sum-a,
+[data-design="wenku"] .sum-law-d { color: var(--wk-muted, #6E6D68); }
+[data-design="wenku"] .sum-law { background: var(--wk-raised, #EAE8E0); border-radius: 10px; }
+[data-design="wenku"] .sum-law-n { color: var(--wk-ink, #1C1B18); }
+[data-design="wenku"] .sum-law-a { color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .sum-cpt { border-left-color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .sum-tips li { color: var(--wk-warn, #B7791F); }
+[data-design="wenku"] .epub-note-item { background: var(--wk-raised, #EAE8E0); border: 0; border-radius: 10px; }
+[data-design="wenku"] .epub-note-ch,
+[data-design="wenku"] .epub-note-text { color: var(--wk-muted, #6E6D68); }
+[data-design="wenku"] .epub-note-quote { color: var(--wk-ink, #1C1B18); border-left-color: var(--wk-accent, #2B6CB0); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .epub-note-quote:hover { color: var(--wk-accent, #2B6CB0); }
+}
+[data-design="wenku"] .epub-note-del { color: var(--wk-code, #8A8882); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .epub-note-del:hover { color: var(--wk-danger, #C2413A); }
+}
+
+/* 划线工具条 / 批注编辑器 */
+[data-design="wenku"] .annot-toolbar {
+  background: var(--wk-r-heavy);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14), inset 0 1px 0 var(--wk-r-line);
+}
+[data-design="wenku"] .annot-dot { border-color: var(--wk-line-strong, rgba(28, 27, 24, 0.18)); }
+[data-design="wenku"] .annot-act,
+[data-design="wenku"] .annot-btn.primary { background: var(--wk-accent, #2B6CB0); color: var(--wk-on-accent, #fff); font-family: inherit; font-weight: 700; }
+[data-design="wenku"] .annot-btn { background: var(--wk-raised, #EAE8E0); color: var(--wk-ink, #1C1B18); font-family: inherit; }
+[data-design="wenku"] .annot-act.ghost,
+[data-design="wenku"] .annot-btn.danger { background: rgba(194, 65, 58, 0.12); color: var(--wk-danger, #C2413A); }
+[data-design="wenku"] .annot-editor {
+  background: var(--wk-r-heavy);
+  border: 0;
+  border-radius: 20px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.16), inset 0 1px 0 var(--wk-r-line);
+}
+[data-design="wenku"] .annot-editor-quote { color: var(--wk-muted, #6E6D68); border-left-color: var(--wk-accent, #2B6CB0); }
+[data-design="wenku"] .annot-editor textarea {
+  background: var(--wk-raised, #EAE8E0);
+  border: 0;
+  border-radius: 12px;
+  color: var(--wk-ink, #1C1B18);
+  font-family: inherit;
+}
+[data-design="wenku"] .annot-editor textarea:focus { box-shadow: 0 0 0 3px var(--wk-accent-soft, rgba(43, 108, 176, 0.12)); }
+
+/* EPUB 阅读器底色跟随奶白 / 深墨档案主题（内嵌 iframe 由 epubSyncFrameStyles 注入同色） */
+[data-design="wenku"] .epub-reader { background: var(--wk-bg, #F4F3EF); }
+[data-design="wenku"] .epub-content { background: inherit; }
+
+/* 动效减弱 */
+@media (prefers-reduced-motion: reduce) {
+  [data-design="wenku"] .wk-reader-pill,
+  [data-design="wenku"] .wk-reader-sheet,
+  [data-design="wenku"] .wk-reader-scrubber { transition-duration: 0.01ms !important; }
+}
+
+
+@keyframes readerEnterIn {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+#reader.entering {
+  animation: readerEnterIn 200ms var(--motion-ease, cubic-bezier(0.215, 0.61, 0.355, 1)) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  #reader.entering,
+  #reader.exiting {
+    animation: none !important;
+    transition: none !important;
+  }
+}

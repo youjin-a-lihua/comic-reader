@@ -1,0 +1,26 @@
+# Comic Reader Android Client (Flutter)
+
+Companion Android client for [Comic Reader](../README.md), sharing the same HTTP + Bearer/Cookie API, Wenku8 Archive design tokens, and interactive motion language.
+
+## Features
+
+- **Wenku8 Archive Motion & Layout**: 3D isometric wave bookshelf (`ArchiveFileCarousel`) with ripple-wave entrance, 3-stage GPU `PaperCoverFlight` into `BookDetailPage`, diagonal `ArchivePlaneTransition` across bottom tabs, and floating liquid `GlassDock`.
+- **Theme & Palettes**: Warm milk-paper Light mode, Deep Ink Dark mode, and 6 Monet accent palettes (`sea`, `pine`, `iris`, `carmine`, `wheat`, `graphite`).
+- **Readers & Discovery**: Native PDF (`pdfx`) and CBZ/CBR readers with reading progress sync, weekly/all-time rankings (`/api/ranking`), recommendations (`/api/recommendations`), live search, tag filters, sorting, bookmarks, and likes.
+- **Configurable Server URL**: Tap **「服务器地址」** on the login page to point the app to any self-hosted server (`http://<server-ip>:3000`, LAN, or HTTPS reverse proxy).
+
+## Build & Test
+
+Requires Flutter SDK (`3.x`, Dart `^3.14.0`) and Android SDK:
+
+```bash
+cd client
+flutter pub get
+flutter test
+flutter build apk --debug     # or --release
+```
+
+## Acknowledgements
+
+- UI architecture, 3D bookshelf, archive motion curves, and design primitives adapted from [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter).
+- Liquid glass dock shader package vendored under `client/third_party/` (`liquid_glass_easy`).

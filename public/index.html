@@ -3,65 +3,74 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta name="theme-color" id="metaThemeColor" content="#F6F4EE">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title>鸽子漫画</title>
 <style>
-  .manga-grid, .library-grid, .recent-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 16px; }
-  .manga-card, .comic-card { aspect-ratio: 3/4; border-radius: 12px; overflow: hidden; background: #111; cursor: pointer; }
-  .manga-cover, .manga-cover img, .comic-cover, .comic-cover img, .profile-cover img { width: 100%; height: 100%; object-fit: cover; }
-  .profile-list { display: flex; flex-direction: column; gap: 12px; }
-  .profile-item { display: flex; gap: 12px; align-items: center; cursor: pointer; padding: 8px; border-radius: 12px; }
-  .profile-cover { width: 80px; min-width: 80px; aspect-ratio: 3/4; border-radius: 8px; overflow: hidden; background: #222; }
-  .profile-info { flex: 1; min-width: 0; }
-  .filter-chips-track { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; }
-  /* Icons are drawn inline so they inherit text colour and size: 1em keeps the layout
-     identical to the emoji they replaced. */
+  /* Minimal inline SVG icon sizing before external stylesheets apply */
   .ico { width: 1em; height: 1em; flex: none; vertical-align: -0.14em; fill: none;
-         stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+         stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .ico-hd { width: 18px; height: 18px; vertical-align: middle; }
+  .ico-nav { width: 20px; height: 20px; vertical-align: middle; }
   .ico-xl { width: 1.6em; height: 1.6em; stroke-width: 1.5; }
   .ico-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-  .filter-chip { flex: 0 0 auto; padding: 6px 14px; border-radius: 999px; background: #222; color: #eee; border: none; font-size: 13px; cursor: pointer; }
-  .filter-chip.active { background: var(--accent, #ff6b35); color: #fff; }
-  .modal-mask { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 16px; backdrop-filter: blur(2px); }
-  .modal-box { width: 100%; max-width: 460px; max-height: 86vh; overflow-y: auto; background: var(--card,#1c1c22); border: 1px solid var(--border,#333); border-radius: 16px; padding: 18px 18px 20px; color: var(--text,#eee); box-shadow: 0 12px 40px rgba(0,0,0,.5); }
-  .modal-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
-  .modal-sub { font-size: 12px; color: var(--muted,#888); margin-bottom: 12px; line-height: 1.5; }
-  .modal-input { width: 100%; box-sizing: border-box; padding: 11px 12px; margin: 10px 0 8px; border-radius: 10px; border: 1px solid var(--border,#333); background: var(--input,#121216); color: var(--text,#eee); font-size: 15px; }
-  .seg { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-  .seg-btn { flex: 1 1 auto; min-width: 84px; padding: 8px 10px; cursor: pointer; border-radius: 9px; border: 1px solid var(--border,#333); background: var(--input,#121216); color: var(--muted,#aaa); font-size: 13px; transition: all .15s; }
-  .seg-btn.active { background: var(--accent,#ff5b78); border-color: var(--accent,#ff5b78); color: #fff; font-weight: 600; }
-  .jm-preview { font-size: 12px; color: var(--muted,#888); margin: 2px 0 12px; font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
-  .modal-actions { display: flex; gap: 8px; margin-top: 14px; }
-  .modal-actions .modal-btn { flex: 1; }
-  .modal-btn { padding: 11px; border-radius: 10px; border: 1px solid var(--border,#333); background: var(--input,#121216); color: var(--text,#eee); font-size: 14px; cursor: pointer; }
-  .modal-btn.ghost { background: transparent; border-color: var(--border,#333); color: var(--muted,#aaa); }
-  .modal-btn.accent { background: var(--accent,#ff5b78); border-color: var(--accent,#ff5b78); color: #fff; font-weight: 600; }
-  .modal-btn.small { width: auto; flex: none; padding: 8px 14px; font-size: 13px; margin-top: 8px; }
-  .modal-btn:disabled { opacity: .5; cursor: not-allowed; }
-  .modal-set { border-top: 1px solid var(--border,#333); margin-top: 16px; padding-top: 12px; }
-  .modal-set-title { font-size: 12px; color: var(--muted,#888); margin-bottom: 8px; }
-  .modal-set-row { font-size: 13px; color: var(--muted,#aaa); margin-bottom: 6px; }
-  .modal-url { width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 3px; border-radius: 8px; border: 1px solid var(--border,#333); background: var(--input,#121216); color: var(--text,#eee); font-size: 13px; }
-  .jm-result { margin-top: 14px; padding: 12px; border-radius: 10px; font-size: 13px; line-height: 1.6; background: var(--input,#121216); border: 1px solid var(--border,#333); white-space: normal; }
-  .jm-result.ok { border-color: #3a7d4f; }
-  .jm-result.err { border-color: #a4453a; color: #ffb4a8; }
-  .jm-progress { height: 10px; border-radius: 6px; background: var(--border,#333); overflow: hidden; margin: 8px 0 4px; }
-  .jm-progress-bar { height: 100%; width: 0; background: linear-gradient(90deg,#ff5b78,#ff8a5b); transition: width .5s; }
-  .jm-progress-label { font-size: 12px; color: var(--muted,#aaa); margin-bottom: 6px; }
-  .jm-log { max-height: 180px; overflow-y: auto; margin-top: 6px; font-size: 12px; color: var(--muted,#bbb); }
-  .jm-log div { padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,.06); }
-  .jm-detail-cover { text-align: center; margin-bottom: 10px; }
-  .jm-detail-cover img { max-width: 160px; max-height: 220px; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
-  .jm-detail-meta { font-size: 13px; line-height: 1.7; color: var(--text,#eee); }
-  .jm-detail-line { white-space: pre-wrap; word-break: break-word; }
+  html:not([data-design="wenku"]) .wk-archive-shelf,
+  html:not([data-design="wenku"]) .wk-masthead-brand,
+  html:not([data-design="wenku"]) .wk-masthead-code,
+  html:not([data-design="wenku"]) .wk-nav-bar,
+    html:not([data-design="wenku"]) .wk-sec-head,
+  html:not([data-design="wenku"]) .wk-resume-strip,
+  html:not([data-design="wenku"]) .wk-vol-tag,
+  html:not([data-design="wenku"]) .wk-vol-no,
+  html:not([data-design="wenku"]) .wk-detail-code,
+  html:not([data-design="wenku"]) .wk-meta-table,
+  html:not([data-design="wenku"]) .wk-flat-tags,
+  html:not([data-design="wenku"]) .wk-flat-prog,
+  html:not([data-design="wenku"]) .wk-flat-chevron,
+  html:not([data-design="wenku"]) .wk-reader-only { display: none !important; }
 </style>
-  <link rel="stylesheet" href="/css/fnos-theme.css?v=20261001">
-  <link rel="stylesheet" href="/css/reader.css?v=20261001">
-  <link rel="stylesheet" href="/css/detail.css?v=20261001">
+    <script>
+    (function () {
+      var html = document.documentElement;
+      try {
+        var d = localStorage.getItem('fn_comic_design');
+        if (d !== 'apple') d = 'wenku';
+        var t = localStorage.getItem('fn_comic_theme');
+        if (t !== 'light' && t !== 'dark') t = (d === 'wenku') ? 'light' : 'dark';
+// 莫奈 6 色主题（sea / pine / iris / carmine / wheat / graphite），默认浅海
+        var pal = localStorage.getItem('fn_wk_palette');
+        if (!/^(sea|pine|iris|carmine|wheat|graphite)$/.test(pal)) pal = 'sea';
+        var mat = localStorage.getItem('fn_wk_shelf_mat');
+        if (mat !== 'archive') mat = 'book';
+        html.dataset.design = d;
+        html.dataset.theme = t;
+        html.dataset.wkPalette = pal;
+        html.dataset.wkShelfMat = mat;
+      } catch (e) {
+        html.dataset.design = 'wenku';
+        html.dataset.theme = 'light';
+        html.dataset.wkPalette = 'sea';
+        html.dataset.wkShelfMat = 'book';
+      }
+      var mc = document.getElementById('metaThemeColor');
+      if (mc) {
+        var isW = html.dataset.design === 'wenku', isD = html.dataset.theme === 'dark';
+        mc.setAttribute('content', isW ? (isD ? '#121211' : '#F6F4EE') : (isD ? '#08090F' : '#EDF2FB'));
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/css/fnos-theme.css?v=202612098">
+  <link id="cssWenku" rel="stylesheet" href="/css/wenku-theme.css?v=202612098">
+  <script>document.getElementById('cssWenku').disabled = (document.documentElement.dataset.design !== 'wenku');</script>
+  <link rel="stylesheet" href="/css/reader.css?v=202612098">
+  <link rel="stylesheet" href="/css/detail.css?v=202612098">
 </head>
-<body data-layout="spatial" data-theme="dark">
+<body data-layout="spatial" data-design="wenku">
 <svg class="ico-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="M20 20l-4.3-4.3"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.2 6.2l11.6 11.6M17.8 6.2L6.2 17.8"/></symbol>
@@ -97,6 +106,17 @@
   <symbol id="i-v-arrows" viewBox="0 0 24 24"><path d="M12 4.5v15M8.5 8l3.5-3.5L15.5 8M8.5 16l3.5 3.5 3.5-3.5"/></symbol>
   <symbol id="i-h-arrows" viewBox="0 0 24 24"><path d="M4.5 12h15M8 8.5L4.5 12 8 15.5M16 8.5l3.5 3.5L16 15.5"/></symbol>
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4.5 8.5h12M13 5l3.5 3.5L13 12"/><path d="M19.5 15.5h-12M11 12l-3.5 3.5L11 19"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+  <symbol id="i-style-wenku" viewBox="0 0 24 24"><path d="M12 6.5c-1.8-1.3-3.9-1.8-6.5-1.8H4v13.2h1.5c2.6 0 4.7.5 6.5 1.8 1.8-1.3 3.9-1.8 6.5-1.8H20V4.7h-1.5c-2.6 0-4.7.5-6.5 1.8z"/><path d="M12 6.5v13.2"/></symbol>
+  <symbol id="i-style-apple" viewBox="0 0 24 24"><rect x="4" y="6" width="12" height="12" rx="3"/><rect x="8" y="4" width="12" height="12" rx="3"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.8" y="3.8" width="7" height="7" rx="1.8"/><rect x="13.2" y="3.8" width="7" height="7" rx="1.8"/><rect x="3.8" y="13.2" width="7" height="7" rx="1.8"/><rect x="13.2" y="13.2" width="7" height="7" rx="1.8"/></symbol>
+  <symbol id="i-catalog" viewBox="0 0 24 24"><rect x="4" y="4.5" width="4" height="5" rx="0.8"/><path d="M10.5 7h9.5"/><rect x="4" y="14.5" width="4" height="5" rx="0.8"/><path d="M10.5 17h9.5"/><path d="M4 12h16"/></symbol>
+  <symbol id="i-nav-comic" viewBox="0 0 24 24"><rect x="4.5" y="3.8" width="15" height="16.4" rx="2"/><path d="M4.5 10h15M11.5 10v10.2"/></symbol>
+  <symbol id="i-nav-novel" viewBox="0 0 24 24"><path d="M12 6.5c-1.8-1.3-3.8-1.8-6.2-1.8H4v13.2h1.8c2.4 0 4.4.5 6.2 1.8 1.8-1.3 3.8-1.8 6.2-1.8H20V4.7h-1.8c-2.4 0-4.4.5-6.2 1.8z"/><path d="M12 6.5v13.2"/></symbol>
+  <symbol id="i-nav-all" viewBox="0 0 24 24"><path d="M12 3.8L20.2 8 12 12.2 3.8 8z"/><path d="M4.2 12.2L12 16.2l7.8-4"/><path d="M4.2 16.4L12 20.4l7.8-4"/></symbol>
+  <symbol id="i-nav-online" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8a12.5 12.5 0 0 1 0 16.4M12 3.8a12.5 12.5 0 0 0 0 16.4"/></symbol>
+  <symbol id="i-nav-ranking" viewBox="0 0 24 24"><path d="M4 19.8h16"/><path d="M6.8 19.8v-6.5M12 19.8V6.2M17.2 19.8v-9.6"/></symbol>
+  <symbol id="i-nav-profile" viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.6"/><path d="M5 19.8c1-3.3 3.6-5.2 7-5.2s6 1.9 7 5.2"/></symbol>
 </svg>
 <script>
   function ico(name, cls) {
@@ -110,23 +130,39 @@
   </div>
 
   <header class="header-container">
-    <h1 id="pageTitle">漫画</h1>
+    <div class="wk-masthead">
+      <h1 id="pageTitle">漫画</h1>
+    </div>
+    <nav class="desktop-nav" aria-label="主导航">
+      <button type="button" class="nav-item active" data-page="comic" onclick="switchPage('comic')">漫画</button>
+      <button type="button" class="nav-item" data-page="novel" onclick="switchPage('novel')">小说</button>
+      <button type="button" class="nav-item" data-page="all" onclick="switchPage('all')">全库</button>
+      <button type="button" class="nav-item" data-page="online" onclick="switchPage('online')">在线</button>
+      <button type="button" class="nav-item" data-page="ranking" onclick="switchPage('ranking')">排行</button>
+      <button type="button" class="nav-item" data-page="profile" onclick="switchPage('profile')">我的</button>
+    </nav>
     <div class="header-actions">
-      <button class="icon-btn" onclick="switchPage('search')">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <button class="icon-btn" onclick="switchPage('search')" aria-label="搜索" title="搜索">
+        <svg class="ico ico-hd" aria-hidden="true"><use href="#i-search"></use></svg>
       </button>
-      <button class="icon-btn" onclick="toggleLayout()" id="layoutToggleBtn" title="切换视图">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+      <button class="icon-btn" id="filterToggleBtn" onclick="toggleActiveTagDrawer()" aria-label="标签筛选" aria-expanded="false" title="标签筛选">
+        <svg class="ico ico-hd" aria-hidden="true"><use href="#i-filter"></use></svg>
       </button>
-      <button class="icon-btn" id="themeToggleBtn" onclick="cycleTheme()" title="切换主题">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+      <button class="icon-btn design-switch-btn" id="designToggleBtn" onclick="toggleDesignStyle()" title="切换界面风格" aria-label="切换界面风格">
+        <svg class="ico ico-hd" aria-hidden="true"><use id="designToggleUse" href="#i-style-wenku"></use></svg>
+      </button>
+      <button class="icon-btn" onclick="toggleLayout()" id="layoutToggleBtn" title="切换为目录平铺" aria-label="切换视图">
+        <svg class="ico ico-hd" aria-hidden="true"><use href="#i-catalog"></use></svg>
+      </button>
+      <button class="icon-btn" id="themeToggleBtn" onclick="cycleTheme()" title="切换主题" aria-label="切换主题">
+        <svg class="ico ico-hd" aria-hidden="true"><use href="#i-moon"></use></svg>
       </button>
       <div class="user-avatar" onclick="window.location.href='/admin'" title="管理后台">A</div>
     </div>
   </header>
 
   <div id="page-comic" class="page active">
-    <div class="filter-scroll-container tag-section">
+    <div class="filter-scroll-container tag-section"><div class="tag-section-inner">
       <div class="tag-section-header" onclick="toggleTagSection('comic')">
         <span class="tag-section-title">标签 <span class="count" id="tagSectionCountComic">0</span></span>
         <svg class="tag-section-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -142,21 +178,37 @@
           </button>
         </div>
       </div>
-    </div>
+    </div></div>
     <div class="page-content">
+      <section id="archiveShelfComic" class="wk-archive-shelf" aria-label="立体书架"></section>
+      <section id="continueComic"></section>
+      <section class="recommend-strip" aria-label="随机推荐">
+        <div class="rec-head">
+          <h2 class="section-title wk-dyn-title">猜你喜欢</h2>
+          <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">猜你喜欢</h2></div></div>
+          <div class="rec-actions">
+            <span class="rec-status" role="status"></span>
+            <button type="button" class="rec-refresh" hidden onclick="renderRecommend('comic', true)">换一批</button>
+          </div>
+        </div>
+        <div class="rec-scroll-row" hidden>
+          <button type="button" class="scroll-btn" onclick="scrollRow(this, -1)" aria-label="向左滚动推荐">‹</button>
+          <div class="rec-scroll" tabindex="0" aria-label="推荐书目"></div>
+          <button type="button" class="scroll-btn" onclick="scrollRow(this, 1)" aria-label="向右滚动推荐">›</button>
+        </div>
+      </section>
       <div class="sort-bar">
         <span class="sort-label">排序</span>
         <button class="sort-chip active" data-sort="series" onclick="setComicSort('series')">按系列</button>
         <button class="sort-chip" data-sort="time" onclick="setComicSort('time')">按时间</button>
       </div>
-      <section id="continueComic"></section>
-      <section id="recommendStrip" class="recommend-strip" style="display:none"></section>
       <div class="manga-grid" id="comicGrid"></div>
+      <nav id="comicPager" class="lib-pager" aria-label="漫画分页" hidden></nav>
     </div>
   </div>
 
   <div id="page-novel" class="page">
-    <div class="filter-scroll-container tag-section">
+    <div class="filter-scroll-container tag-section"><div class="tag-section-inner">
       <div class="tag-section-header" onclick="toggleTagSection('novel')">
         <span class="tag-section-title">标签 <span class="count" id="tagSectionCountNovel">0</span></span>
         <svg class="tag-section-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -172,20 +224,36 @@
           </button>
         </div>
       </div>
-    </div>
+    </div></div>
     <div class="page-content">
+      <section id="archiveShelfNovel" class="wk-archive-shelf" aria-label="立体书架"></section>
+      <section id="continueNovel"></section>
+      <section class="recommend-strip" aria-label="随机推荐">
+        <div class="rec-head">
+          <h2 class="section-title wk-dyn-title">猜你喜欢</h2>
+          <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">猜你喜欢</h2></div></div>
+          <div class="rec-actions">
+            <span class="rec-status" role="status"></span>
+            <button type="button" class="rec-refresh" hidden onclick="renderRecommend('novel', true)">换一批</button>
+          </div>
+        </div>
+        <div class="rec-scroll-row" hidden>
+          <button type="button" class="scroll-btn" onclick="scrollRow(this, -1)" aria-label="向左滚动推荐">‹</button>
+          <div class="rec-scroll" tabindex="0" aria-label="推荐书目"></div>
+          <button type="button" class="scroll-btn" onclick="scrollRow(this, 1)" aria-label="向右滚动推荐">›</button>
+        </div>
+      </section>
       <div class="sort-bar">
         <span class="sort-label">排序</span>
         <button class="sort-chip active" data-sort="series" onclick="setNovelSort('series')">按系列</button>
         <button class="sort-chip" data-sort="time" onclick="setNovelSort('time')">按时间</button>
       </div>
-      <section id="continueNovel"></section>
       <div class="manga-grid" id="novelGrid"></div>
     </div>
   </div>
 
   <div id="page-all" class="page">
-    <div class="filter-scroll-container tag-section">
+    <div class="filter-scroll-container tag-section"><div class="tag-section-inner">
       <div class="tag-section-header" onclick="toggleTagSection('all')">
         <span class="tag-section-title">筛选 <span class="count" id="tagSectionCountAll">0</span></span>
         <svg class="tag-section-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
@@ -202,18 +270,36 @@
         </div>
         <button id="filterClear" class="filter-clear" style="display:none" onclick="clearFilters()">清除筛选</button>
       </div>
-    </div>
+    </div></div>
     <div class="page-content">
+      <section id="archiveShelfAll" class="wk-archive-shelf" aria-label="立体书架"></section>
+      <section class="recommend-strip" aria-label="随机推荐">
+        <div class="rec-head">
+          <h2 class="section-title wk-dyn-title">猜你喜欢</h2>
+          <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">猜你喜欢</h2></div></div>
+          <div class="rec-actions">
+            <span class="rec-status" role="status"></span>
+            <button type="button" class="rec-refresh" hidden onclick="renderRecommend('all', true)">换一批</button>
+          </div>
+        </div>
+        <div class="rec-scroll-row" hidden>
+          <button type="button" class="scroll-btn" onclick="scrollRow(this, -1)" aria-label="向左滚动推荐">‹</button>
+          <div class="rec-scroll" tabindex="0" aria-label="推荐书目"></div>
+          <button type="button" class="scroll-btn" onclick="scrollRow(this, 1)" aria-label="向右滚动推荐">›</button>
+        </div>
+      </section>
       <div class="sort-bar">
         <span class="sort-label">排序</span>
         <button class="sort-chip active" data-sort="series" onclick="setAllSort('series')">按系列</button>
         <button class="sort-chip" data-sort="time" onclick="setAllSort('time')">按时间</button>
       </div>
       <div class="manga-grid" id="allGrid"></div>
+      <nav id="allPager" class="lib-pager" aria-label="全库分页" hidden></nav>
     </div>
   </div>
   <div id="page-search" class="page">
     <div class="page-content">
+      <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">检索书库</h2></div></div>
       <div class="search-bar">
         <input id="searchInput" class="search-input" type="text" placeholder="搜索漫画、小说、作者或标签" autocomplete="off" oninput="onSearch()">
         <button id="searchClear" class="search-clear" onclick="clearSearch()" style="display:none" aria-label="清除"><svg class="ico" aria-hidden="true"><use href="#i-x"></use></svg></button>
@@ -235,6 +321,7 @@
   </div>
   <div id="page-online" class="page">
     <div class="page-content">
+      <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">在线书源</h2></div></div>
       <div class="search-bar">
         <input id="onlineSearchInput" class="search-input" type="text" placeholder="搜索禁漫天堂（标题 / 作者）" autocomplete="off"
           oninput="onOnlineSearchInput()" onkeydown="if(event.key==='Enter')onlineSearch(1)">
@@ -242,6 +329,7 @@
       </div>
       <div class="search-actions">
         <button class="action-btn accent" onclick="onlineSearch(1)"><svg class="ico" aria-hidden="true"><use href="#i-search"></use></svg> 在线搜索</button>
+        <button class="action-btn" onclick="enterSelMode()" title="在结果里多选，批量加入清单或直接下载"><svg class="ico" aria-hidden="true"><use href="#i-list"></use></svg> 多选</button>
         <select id="onlineSourceSelect" class="source-select" style="display:none" onchange="onOnlineSourceChange()"></select>
       </div>
       <div id="onlineInitial" class="search-initial">
@@ -264,7 +352,8 @@
       <div class="profile-loading">加载中...</div>
     </div>
     <div class="page-content" style="padding-top: 0;">
-      <h2 class="section-title">我的书架</h2>
+      <h2 class="section-title wk-dyn-title">我的书架</h2>
+      <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">我的书架</h2></div></div>
       <div id="shelvesList" class="shelves-list"></div>
       <div id="shelvesContent" class="shelves-content"></div>
     </div>
@@ -272,6 +361,7 @@
   <div class="reader-container" id="reader" style="display:none"></div>
   <div id="page-ranking" class="page">
     <div class="page-content">
+      <div class="wk-sec-head"><div class="wk-sec-row"><h2 class="wk-sec-title">阅览榜</h2></div></div>
       <div class="rank-tabs">
         <button id="rankTabWeek" class="rank-tab active" onclick="switchRankTab('weekly')">本周热榜</button>
         <button id="rankTabAll" class="rank-tab" onclick="switchRankTab('allTime')">总榜</button>
@@ -279,15 +369,28 @@
       <div id="rankingList" class="ranking-list"></div>
     </div>
   </div>
+  <div id="page-author" class="page">
+    <div class="page-content">
+      <div class="author-head">
+        <button class="author-back" onclick="showAuthorBack()" aria-label="返回"><svg class="ico" aria-hidden="true"><use href="#i-arrow-left"></use></svg></button>
+        <div class="author-head-text">
+          <div class="author-head-name" id="authorHeadName"></div>
+          <div class="author-head-count" id="authorHeadCount"></div>
+        </div>
+      </div>
+      <div id="authorGrid" class="manga-grid"></div>
+    </div>
+  </div>
   <div id="page-detail" class="page"><div class="page-content" id="detailContent"></div></div>
 
   <nav class="bottom-nav">
-    <button class="nav-item active" data-page="comic" onclick="switchPage('comic')">漫画</button>
-    <button class="nav-item" data-page="novel" onclick="switchPage('novel')">小说</button>
-    <button class="nav-item" data-page="all" onclick="switchPage('all')">全库</button>
-    <button class="nav-item" data-page="online" onclick="switchPage('online')">在线</button>
-    <button class="nav-item" data-page="ranking" onclick="switchPage('ranking')">排行</button>
-    <button class="nav-item" data-page="profile" onclick="switchPage('profile')">我的</button>
+    <div class="nav-glider" id="navGlider" aria-hidden="true"></div>
+    <button class="nav-item active" data-page="comic" onclick="switchPage('comic')"><span class="wk-nav-ico" aria-hidden="true"><svg class="ico ico-nav"><use href="#i-nav-comic"></use></svg></span><span class="wk-nav-txt">漫画</span><span class="wk-nav-bar" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="novel" onclick="switchPage('novel')"><span class="wk-nav-ico" aria-hidden="true"><svg class="ico ico-nav"><use href="#i-nav-novel"></use></svg></span><span class="wk-nav-txt">小说</span><span class="wk-nav-bar" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="all" onclick="switchPage('all')"><span class="wk-nav-ico" aria-hidden="true"><svg class="ico ico-nav"><use href="#i-nav-all"></use></svg></span><span class="wk-nav-txt">全库</span><span class="wk-nav-bar" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="online" onclick="switchPage('online')"><span class="wk-nav-ico" aria-hidden="true"><svg class="ico ico-nav"><use href="#i-nav-online"></use></svg></span><span class="wk-nav-txt">在线</span><span class="wk-nav-bar" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="ranking" onclick="switchPage('ranking')"><span class="wk-nav-ico" aria-hidden="true"><svg class="ico ico-nav"><use href="#i-nav-ranking"></use></svg></span><span class="wk-nav-txt">排行</span><span class="wk-nav-bar" aria-hidden="true"></span></button>
+    <button class="nav-item" data-page="profile" onclick="switchPage('profile')"><span class="wk-nav-ico" aria-hidden="true"><svg class="ico ico-nav"><use href="#i-nav-profile"></use></svg></span><span class="wk-nav-txt">我的</span><span class="wk-nav-bar" aria-hidden="true"></span></button>
   </nav>
 
   <div class="modal-mask" id="jmModal" style="display:none" onclick="if(event.target===this)closeJmModal()">
@@ -314,11 +417,11 @@
   </div>
   <div id="fnToast" class="fn-toast"></div>
 
-  <div id="selBar" style="display:none;position:fixed;left:16px;right:16px;bottom:calc(24px + env(safe-area-inset-bottom));z-index:900;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;background:rgba(28,28,32,0.92);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border:1px solid rgba(255,255,255,0.1);box-shadow:0 12px 36px rgba(0,0,0,0.5)">
-    <span style="flex:1;font-size:13.5px;color:rgba(255,255,255,0.75)">已选 <b id="selCount" style="color:#fff">0</b> 本</span>
-    <button onclick="exitSelMode()" style="padding:9px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);background:transparent;color:rgba(255,255,255,0.75);font-size:13.5px;cursor:pointer">取消</button>
-    <button onclick="openQueuePanel()" style="padding:9px 13px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);background:transparent;color:rgba(255,255,255,0.8);font-size:13.5px;cursor:pointer"><svg class="ico" aria-hidden="true"><use href="#i-list"></use></svg> 清单</button>
-    <button onclick="downloadQueue()" style="padding:9px 16px;border-radius:10px;border:none;background:#0A84FF;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer"><svg class="ico" aria-hidden="true"><use href="#i-download"></use></svg> 下载</button>
+  <div id="selBar" class="sel-bar" style="display:none">
+    <span class="sel-bar-label">已选 <b id="selCount">0</b> 本</span>
+    <button class="sel-bar-btn" onclick="exitSelMode()">取消</button>
+    <button class="sel-bar-btn" onclick="openQueuePanel()"><svg class="ico" aria-hidden="true"><use href="#i-list"></use></svg> 清单</button>
+    <button class="sel-bar-btn accent" onclick="downloadQueue()"><svg class="ico" aria-hidden="true"><use href="#i-download"></use></svg> 下载</button>
   </div>
 
   <div id="queueModal" class="modal-mask" style="display:none" onclick="if(event.target===this)closeQueuePanel()">
@@ -334,9 +437,10 @@
     </div>
   </div>
 
-  <script src="/js/api.js?v=20261001"></script>
-  <script src="/js/app.js?v=20261001"></script>
-  <script src="/js/reader.js?v=20261001"></script>
+  <script src="/js/api.js?v=202612098"></script>
+  <script src="/js/wenku-wave.js?v=202612098"></script>
+  <script src="/js/app.js?v=202612098"></script>
+  <script src="/js/reader.js?v=202612098"></script>
   <script>document.addEventListener('DOMContentLoaded', () => { initApp(); });</script>
 </body>
 </html>

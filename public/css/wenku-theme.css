@@ -1,0 +1,3175 @@
+/* ==========================================================================
+   wenku-theme.css — 「Kyoto Literary Press · Museum Reading Room」V5
+   纯净博物馆纸面 + 宋体/无衬线双字体 + 单行桌面刊头 + 扁平书目目录 +
+   Monet 六色。映射到本阅读器既有的 Apple HIG 选择器与变量名之上。
+
+   ── 双风格隔离铁律 ─────────────────────────────────────────────────────────
+   · 除文件首条「未启用文库风时隐藏文库专属微件」外，全文所有规则都限定在
+     [data-design="wenku"] 之下；切到 data-design="apple" 时本文件等于不存在。
+   · 挂载点：html[data-design="wenku"][data-theme="light|dark"][data-wk-palette]
+     design / theme 由 app.js applyDesignStyle / applyTheme 写入 html 与 body；
+     palette 由 login.html 预绘引导（及渲染层）写入 html.dataset.wkPalette，缺省 sea。
+   · @keyframes 不是选择器，只能被前缀规则引用，不会外溢。
+   ========================================================================== */
+
+/* 唯一一条不带 [data-design="wenku"] 的规则。
+   必须锚定 html：若写成 `:not([data-design="wenku"]) .wk-archive-shelf`，body 同样满足
+   :not()，会在文库风下也命中并把书架隐藏掉。 */
+html:not([data-design="wenku"]) .wk-archive-shelf,
+html:not([data-design="wenku"]) .wk-masthead-brand,
+html:not([data-design="wenku"]) .wk-masthead-code,
+html:not([data-design="wenku"]) .wk-nav-bar,
+html:not([data-design="wenku"]) #filterToggleBtn,
+html:not([data-design="wenku"]) .wk-sec-head,
+html:not([data-design="wenku"]) .wk-login-switch,
+html:not([data-design="wenku"]) .wk-reader-only,
+html:not([data-design="wenku"]) .wk-resume-strip,
+html:not([data-design="wenku"]) .wk-vol-tag,
+html:not([data-design="wenku"]) .wk-vol-no,
+html:not([data-design="wenku"]) .wk-detail-code,
+html:not([data-design="wenku"]) .wk-meta-table,
+html:not([data-design="wenku"]) .wk-sec-row .wk-inline-tabs { display: none !important; }
+
+/* ==========================================================================
+   0. 字体与色板（Museum Reading Room · Kyoto Literary Press）
+   ========================================================================== */
+
+/* 浅色：默认（未写 data-theme 时也按浅色处理）以及显式 data-theme="light" */
+[data-design="wenku"],
+[data-design="wenku"][data-theme="light"] {
+  --wk-bg: #FAF9F7;
+  --wk-surface: #FFFFFF;
+  --wk-surface-2: #F2F0EC;
+  --wk-milk: #FFFFFF;
+  --wk-raised: #EAE8E0;
+  --wk-raised-hi: #E1DED5;
+  --wk-line: rgba(24, 23, 20, 0.09);
+  --wk-line-strong: rgba(24, 23, 20, 0.16);
+  --wk-hairline: rgba(24, 23, 20, 0.085);
+  --wk-ink: #181714;
+  --wk-muted: #5F5D57;
+  --wk-code: #8A8882;
+
+  /* 派生量（仅文库风内部使用） */
+  --wk-on-accent: #FFFFFF;
+  --wk-danger: #C2413A;
+  --wk-ok: #3F8F5A;
+  --wk-warn: #B7791F;
+  --wk-glass: rgba(254, 253, 248, 0.88);
+  --wk-glass-heavy: rgba(254, 253, 248, 0.96);
+  --wk-glass-line: rgba(255, 255, 255, 0.75);
+  --wk-vol-face: #FEFDF8;
+  --wk-vol-spine: #F2F0E9;
+  --wk-vol-line: #D8D3C8;
+  --wk-vol-pages: #F7F5EF;
+  --wk-vol-blank: #232320;
+  --wk-shadow-card: 0 1px 2px rgba(28, 27, 24, 0.05), 0 10px 24px -12px rgba(28, 27, 24, 0.18);
+  --wk-shadow-float: 0 6px 24px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --wk-shadow-lens: 0 2px 10px rgba(0, 0, 0, 0.06), inset 0 0 0 0.5px var(--wk-glass-line);
+  --wk-shadow-cover: 0 2px 8px rgba(0, 0, 0, 0.08), 0 0 0 0.5px var(--wk-line);
+
+  /* 映射到 fnos-theme.css / detail.css 已有变量 */
+  --bg: var(--wk-bg);
+  --bg-ambient: var(--wk-bg);
+  --bg-solid: var(--wk-bg);
+  --bg-card: var(--wk-surface);
+  --bg-card-hover: var(--wk-milk);
+  --bg-elevated: var(--wk-surface);
+  --bg-input: var(--wk-raised);
+  --glass-panel: var(--wk-glass);
+  --glass-heavy: var(--wk-glass-heavy);
+  --glass-border: var(--wk-line);
+  --glass-specular: var(--wk-glass-line);
+  --border: var(--wk-line);
+  --text: var(--wk-ink);
+  --text-main: var(--wk-ink);
+  --text-primary: var(--wk-ink);
+  --text-sub: var(--wk-muted);
+  --text-secondary: var(--wk-muted);
+  --text-tertiary: var(--wk-code);
+  --muted: var(--wk-muted);
+  --accent: var(--wk-accent);
+  --accent-hover: var(--wk-accent-hover);
+  --accent-soft: var(--wk-accent-soft);
+  --accent-glow: var(--wk-accent-soft);
+  --danger: var(--wk-danger);
+  --shadow-card: var(--wk-shadow-card);
+  --shadow-card-pragmatic: var(--wk-shadow-card);
+  --shadow-float: var(--wk-shadow-float);
+  --nav-pill-bg: rgba(28, 27, 24, 0.07);
+}
+
+/* 深色：html[data-design="wenku"][data-theme="dark"] */
+[data-design="wenku"][data-theme="dark"] {
+  --wk-bg: #121211;
+  --wk-surface: #1B1B19;
+  --wk-surface-2: #242320;
+  --wk-milk: #1B1B19;
+  --wk-raised: #2D2D2D;
+  --wk-raised-hi: #383838;
+  --wk-line: rgba(245, 243, 238, 0.10);
+  --wk-line-strong: rgba(245, 243, 238, 0.18);
+  --wk-hairline: rgba(255, 255, 255, 0.08);
+  --wk-ink: #F2F0EB;
+  --wk-muted: #9C9990;
+  --wk-code: #8E8E8E;
+
+  --wk-on-accent: #1C1B18;
+  --wk-danger: #E8756A;
+  --wk-ok: #86C581;
+  --wk-warn: #D9A24A;
+  --wk-glass: rgba(36, 36, 36, 0.88);
+  --wk-glass-heavy: rgba(36, 36, 36, 0.96);
+  --wk-glass-line: rgba(255, 255, 255, 0.08);
+  --wk-vol-face: #242424;
+  --wk-vol-spine: #2D2D2D;
+  --wk-vol-line: #3C3C3C;
+  --wk-vol-pages: #2A2A2A;
+  --wk-vol-blank: #0F0F0F;
+  --wk-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.30), 0 10px 24px -12px rgba(0, 0, 0, 0.60);
+  --wk-shadow-float: 0 6px 24px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --wk-shadow-lens: 0 2px 10px rgba(0, 0, 0, 0.30), inset 0 0 0 0.5px var(--wk-glass-line);
+  --wk-shadow-cover: 0 2px 8px rgba(0, 0, 0, 0.30), 0 0 0 0.5px var(--wk-line);
+
+  --bg-card: var(--wk-surface);
+  --bg-card-hover: var(--wk-raised);
+  --nav-pill-bg: rgba(242, 242, 242, 0.10);
+}
+
+/* 6 套莫奈主色（data-wk-palette，缺省 sea）
+   每套同时服务两处：html[data-wk-palette=…] 挂载为全局 --wk-accent；
+   .wk-palette-card[data-palette=…] 用同一组变量渲染 3 条竖直色块。 */
+[data-design="wenku"][data-wk-palette="sea"],
+[data-design="wenku"] .wk-palette-card[data-palette="sea"] { --wk-p-accent: #2B6CB0; --wk-p-tint: #CFE0F2; --wk-p-dark: #63B3ED; }
+[data-design="wenku"][data-wk-palette="pine"],
+[data-design="wenku"] .wk-palette-card[data-palette="pine"] { --wk-p-accent: #1F6F54; --wk-p-tint: #C6E3D8; --wk-p-dark: #5CB896; }
+[data-design="wenku"][data-wk-palette="iris"],
+[data-design="wenku"] .wk-palette-card[data-palette="iris"] { --wk-p-accent: #67588C; --wk-p-tint: #DDD7EA; --wk-p-dark: #9F90C9; }
+[data-design="wenku"][data-wk-palette="carmine"],
+[data-design="wenku"] .wk-palette-card[data-palette="carmine"] { --wk-p-accent: #944A54; --wk-p-tint: #EFD9DB; --wk-p-dark: #D17D88; }
+[data-design="wenku"][data-wk-palette="wheat"],
+[data-design="wenku"] .wk-palette-card[data-palette="wheat"] { --wk-p-accent: #85621E; --wk-p-tint: #EFE6D2; --wk-p-dark: #C7A352; }
+[data-design="wenku"][data-wk-palette="graphite"],
+[data-design="wenku"] .wk-palette-card[data-palette="graphite"] { --wk-p-accent: #3B5978; --wk-p-tint: #D6DFE8; --wk-p-dark: #7DA3C7; }
+
+/* 缺省 sea（未写 data-wk-palette 时） */
+html[data-design="wenku"] { --wk-accent: #2B6CB0; --wk-accent-soft: rgba(43, 108, 176, 0.12); }
+html[data-design="wenku"][data-theme="dark"] { --wk-accent: #63B3ED; --wk-accent-soft: rgba(99, 179, 237, 0.16); }
+/* 显式 sea（与缺省一致，列出以保证切换后回到默认时变量完备） */
+[data-design="wenku"][data-wk-palette="sea"] { --wk-accent: var(--wk-p-accent); --wk-accent-soft: rgba(43, 108, 176, 0.12); }
+[data-design="wenku"][data-wk-palette="pine"] { --wk-accent: var(--wk-p-accent); --wk-accent-soft: rgba(31, 111, 84, 0.12); }
+[data-design="wenku"][data-wk-palette="iris"] { --wk-accent: var(--wk-p-accent); --wk-accent-soft: rgba(103, 88, 140, 0.12); }
+[data-design="wenku"][data-wk-palette="carmine"] { --wk-accent: var(--wk-p-accent); --wk-accent-soft: rgba(148, 74, 84, 0.12); }
+[data-design="wenku"][data-wk-palette="wheat"] { --wk-accent: var(--wk-p-accent); --wk-accent-soft: rgba(133, 98, 30, 0.12); }
+[data-design="wenku"][data-wk-palette="graphite"] { --wk-accent: var(--wk-p-accent); --wk-accent-soft: rgba(59, 89, 120, 0.12); }
+/* 深色下六色统一换用亮调 */
+[data-design="wenku"][data-theme="dark"][data-wk-palette="sea"] { --wk-accent: #63B3ED; --wk-accent-soft: rgba(99, 179, 237, 0.16); }
+[data-design="wenku"][data-theme="dark"][data-wk-palette="pine"] { --wk-accent: #5CB896; --wk-accent-soft: rgba(92, 184, 150, 0.16); }
+[data-design="wenku"][data-theme="dark"][data-wk-palette="iris"] { --wk-accent: #9F90C9; --wk-accent-soft: rgba(159, 144, 201, 0.16); }
+[data-design="wenku"][data-theme="dark"][data-wk-palette="carmine"] { --wk-accent: #D17D88; --wk-accent-soft: rgba(209, 125, 136, 0.16); }
+[data-design="wenku"][data-theme="dark"][data-wk-palette="wheat"] { --wk-accent: #C7A352; --wk-accent-soft: rgba(199, 163, 82, 0.16); }
+[data-design="wenku"][data-theme="dark"][data-wk-palette="graphite"] { --wk-accent: #7DA3C7; --wk-accent-soft: rgba(125, 163, 199, 0.16); }
+
+/* 文库风内部共享的字体与几何量 */
+[data-design="wenku"] {
+  --wk-font-serif: 'Songti SC', 'Noto Serif SC', 'STSong', 'Source Han Serif SC', 'Georgia', serif;
+  --wk-font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --wk-accent-hover: var(--wk-accent);
+  --wk-radius-card: 12px;
+  --wk-radius-cover: 4px;
+  --wk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  [data-design="wenku"] { --wk-accent-hover: color-mix(in srgb, var(--wk-accent) 84%, var(--wk-ink)); }
+}
+[data-design="wenku"][data-theme="dark"] { color-scheme: dark; }
+
+/* 正文 / 控件：现代无衬线 + 等宽数字；标题另用宋体 */
+[data-design="wenku"] body,
+[data-design="wenku"] button,
+[data-design="wenku"] input,
+[data-design="wenku"] select,
+[data-design="wenku"] textarea {
+  font-family: var(--wk-font-sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ==========================================================================
+   1. 纸面：纯净博物馆纸面，无方格、无环境光斑、无斜切几何面
+   ========================================================================== */
+[data-design="wenku"] body {
+  background: var(--wk-bg);
+  color: var(--wk-ink);
+  font-family: var(--wk-font-sans, inherit);
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] body .ambient-bg,
+[data-design="wenku"] body .ambient-aura {
+  display: none !important;
+  background: none !important;
+  opacity: 0 !important;
+}
+
+/* ==========================================================================
+   2. 顶部画布 MuseumMasthead —— 单行桌面刊头 + 无气泡图标 + 移动端精简
+   ========================================================================== */
+[data-design="wenku"] .header-container {
+  position: relative;
+  top: auto;
+  z-index: auto;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 14px 20px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  border-bottom: 1px solid var(--wk-line);
+}
+/* 旧版奶白玻璃菲涅尔边与刻度线全部去掉 */
+[data-design="wenku"] .header-container::before,
+[data-design="wenku"] .header-container::after { content: none; }
+
+[data-design="wenku"] .header-container h1,
+[data-design="wenku"] .wk-masthead #pageTitle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding-bottom: 0;
+  font-family: var(--wk-font-serif);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--wk-ink);
+}
+/* 装饰性 W 徽标与 WENKU8 / ARCHIVE 眉标一律移除 */
+[data-design="wenku"] #pageTitle::before,
+[data-design="wenku"] #pageTitle::after,
+[data-design="wenku"] .wk-masthead #pageTitle::before,
+[data-design="wenku"] .wk-masthead #pageTitle::after { content: none !important; }
+
+[data-design="wenku"] .wk-masthead { display: flex; align-items: center; gap: 0; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+[data-design="wenku"] .wk-masthead-brand,
+[data-design="wenku"] .wk-masthead-code { display: none !important; }
+[data-design="wenku"] .wk-masthead-text { min-width: 0; display: block; }
+
+/* 右侧操作：36×36 无边框线性图标触发区，无圆环 / 无阴影 / 无玻璃气泡 */
+[data-design="wenku"] .header-actions { gap: 8px; margin-top: 0; flex: none; align-items: center; }
+[data-design="wenku"] .header-actions .icon-btn,
+[data-design="wenku"] .design-switch-btn {
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wk-muted);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: background-color 0.18s var(--wk-ease), color 0.18s var(--wk-ease);
+}
+[data-design="wenku"] .header-actions .icon-btn svg,
+[data-design="wenku"] .header-actions .icon-btn .ico-hd,
+[data-design="wenku"] .design-switch-btn svg,
+[data-design="wenku"] .ico-hd {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .header-actions .icon-btn:hover,
+  [data-design="wenku"] .design-switch-btn:hover { background: var(--wk-surface-2); color: var(--wk-ink); }
+}
+[data-design="wenku"] #filterToggleBtn[aria-expanded="true"] {
+  background: var(--wk-surface-2);
+  color: var(--wk-ink);
+}
+[data-design="wenku"] .header-actions .user-avatar {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--wk-accent);
+  color: var(--wk-on-accent);
+  box-shadow: none;
+  font-family: var(--wk-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 风格切换钮：同一 36×36 无边框触发区，仅保留紧凑文字 */
+[data-design="wenku"] .design-switch-btn {
+  font-family: var(--wk-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+[data-design="wenku"] .design-switch-btn::before { content: none; }
+[data-design="wenku"] .design-switch-btn .design-switch-label { line-height: 1; }
+
+/* 桌面导航：默认隐藏，仅 >=900px 出现为无胶囊文学 tabs */
+[data-design="wenku"] .desktop-nav { display: none; }
+
+/* 页面画布：与刊头同宽居中，移动端 16px 边距 */
+[data-design="wenku"] .page-content,
+[data-design="wenku"] .filter-scroll-container {
+  width: 100%;
+  max-width: 1280px;
+  margin-left: auto;
+  margin-right: auto;
+  box-sizing: border-box;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+@media (min-width: 900px) {
+  [data-design="wenku"] .header-container {
+    height: 64px;
+    padding: 0 28px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 20px;
+  }
+  [data-design="wenku"] .header-container > .wk-masthead { grid-column: 1; }
+  [data-design="wenku"] .desktop-nav {
+    grid-column: 2;
+    display: inline-flex;
+    justify-self: center;
+    align-items: center;
+    gap: 6px;
+  }
+  [data-design="wenku"] .header-container > .header-actions {
+    grid-column: 3;
+    justify-self: end;
+  }
+  [data-design="wenku"] .desktop-nav .nav-item {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--wk-muted);
+    font-family: var(--wk-font-sans);
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0;
+    text-decoration: none;
+    transition: color 0.16s var(--wk-ease);
+  }
+  [data-design="wenku"] .desktop-nav .nav-item:hover { color: var(--wk-ink); }
+  [data-design="wenku"] .desktop-nav .nav-item.active { color: var(--wk-ink); font-weight: 700; }
+  [data-design="wenku"] .desktop-nav .nav-item::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 2px;
+    background: var(--wk-accent);
+    transform: scaleX(0);
+    transform-origin: center;
+    transition: transform 200ms var(--motion-ease, cubic-bezier(0.215, 0.61, 0.355, 1)), opacity 180ms ease;
+    opacity: 0;
+  }
+  [data-design="wenku"] .desktop-nav .nav-item.active::after {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  [data-design="wenku"] .desktop-nav .wk-nav-ico {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+  [data-design="wenku"] .desktop-nav .wk-nav-ico svg,
+  [data-design="wenku"] .desktop-nav .wk-nav-ico .ico-nav {
+    width: 18px;
+    height: 18px;
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  [data-design="wenku"] .desktop-nav .wk-nav-txt { font-size: 14px; font-weight: inherit; line-height: 1; }
+  [data-design="wenku"] .page-content,
+  [data-design="wenku"] .filter-scroll-container {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+}
+
+@media (max-width: 899px) {
+  [data-design="wenku"] .header-container {
+    padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+    border-bottom: 1px solid var(--wk-line);
+  }
+  [data-design="wenku"] .desktop-nav { display: none; }
+  [data-design="wenku"] body[data-page="detail"] .header-container,
+  [data-design="wenku"] body[data-page="author"] .header-container { display: none !important; }
+}
+
+/* ==========================================================================
+   3. 奶白薄透镜玻璃：模态 / 菜单 / 吐司 / 多选浮层
+   ========================================================================== */
+[data-design="wenku"] .modal-box,
+[data-design="wenku"] .sel-bar,
+[data-design="wenku"] .context-menu,
+[data-design="wenku"] .fn-toast,
+[data-design="wenku"] .detail-back {
+  background-color: var(--wk-glass);
+  backdrop-filter: blur(18px) saturate(122%);
+  -webkit-backdrop-filter: blur(18px) saturate(122%);
+  border: 0;
+  box-shadow: var(--wk-shadow-float);
+  color: var(--wk-ink);
+}
+[data-design="wenku"] .modal-box::before,
+[data-design="wenku"] .sel-bar::before,
+[data-design="wenku"] .context-menu::before,
+[data-design="wenku"] .fn-toast::before,
+[data-design="wenku"] .detail-back::before,
+[data-design="wenku"] .login-card::before { content: none; }
+
+[data-design="wenku"] .modal-mask { background: rgba(28, 27, 24, 0.42); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+[data-design="wenku"] .modal-box { border-radius: 16px; padding: 22px 22px 18px; color: var(--wk-ink); }
+[data-design="wenku"] .modal-title { font-family: var(--wk-font-sans); font-weight: 700; letter-spacing: -0.01em; color: var(--wk-ink); }
+[data-design="wenku"] .modal-sub { color: var(--wk-muted); }
+[data-design="wenku"] .modal-actions .modal-btn,
+[data-design="wenku"] .modal-btn,
+[data-design="wenku"] .seg-btn,
+[data-design="wenku"] .modal-input,
+[data-design="wenku"] .modal-url { border-radius: 10px; background: var(--wk-raised); border: 0; color: var(--wk-ink); font-family: var(--wk-font-sans); }
+[data-design="wenku"] .modal-btn.ghost { background: transparent; color: var(--wk-muted); }
+[data-design="wenku"] .modal-btn.accent,
+[data-design="wenku"] .seg-btn.active { background: var(--wk-accent); color: var(--wk-on-accent); }
+[data-design="wenku"] .modal-input:focus,
+[data-design="wenku"] .modal-url:focus { background: var(--wk-milk); box-shadow: 0 0 0 3px var(--wk-accent-soft); }
+[data-design="wenku"] .modal-set { border-top-color: var(--wk-line); }
+[data-design="wenku"] .jm-preview { border-radius: 10px; background: var(--wk-raised); color: var(--wk-accent); }
+[data-design="wenku"] .jm-result { border-radius: 10px; background: var(--wk-raised); border: 0; color: var(--wk-ink); }
+[data-design="wenku"] .jm-result.ok { background: rgba(63, 143, 90, 0.12); color: var(--wk-ok); }
+[data-design="wenku"] .jm-result.err { background: rgba(183, 121, 31, 0.12); color: var(--wk-warn); }
+[data-design="wenku"] .jm-progress { background: var(--wk-raised); border-radius: 999px; }
+[data-design="wenku"] .jm-progress-bar { background: var(--wk-accent); border-radius: 999px; }
+[data-design="wenku"] .jm-log div { border-bottom: 1px dashed var(--wk-line); }
+[data-design="wenku"] .jm-detail-cover img { border-radius: var(--wk-radius-cover); box-shadow: var(--wk-shadow-cover); }
+[data-design="wenku"] .context-menu { border-radius: 12px; overflow: hidden; }
+[data-design="wenku"] .context-menu-content .menu-title { border-bottom-color: var(--wk-line); color: var(--wk-code); font-family: var(--wk-font-sans); font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; }
+[data-design="wenku"] .context-menu-content > div:not(.menu-title) { border-radius: 8px; color: var(--wk-ink); font-family: var(--wk-font-sans); }
+@media (hover: hover) {
+  [data-design="wenku"] .context-menu-content > div:not(.menu-title):hover,
+  [data-design="wenku"] .context-menu-content > div:not(.menu-title):active { background: var(--wk-raised); }
+}
+[data-design="wenku"] .context-menu-content hr { border-top-color: var(--wk-line); }
+[data-design="wenku"] .fn-toast { color: var(--wk-ink); border-radius: 999px; }
+[data-design="wenku"] .sel-bar { border-radius: 999px; padding: 8px 10px 8px 16px; }
+[data-design="wenku"] .sel-bar-label { color: var(--wk-muted); }
+[data-design="wenku"] .sel-bar-label b { color: var(--wk-ink); }
+[data-design="wenku"] .sel-bar-btn { border-radius: 999px; background: var(--wk-raised); color: var(--wk-ink); border: 0; font-family: var(--wk-font-sans); }
+[data-design="wenku"] .sel-bar-btn.accent { background: var(--wk-accent); color: var(--wk-on-accent); }
+
+/* ==========================================================================
+   4. 分区头 ArchiveSection —— 直接标题，无 kicker / 无假编号 / 无装饰线
+   ========================================================================== */
+[data-design="wenku"] .wk-sec-head {
+  display: block;
+  margin: 0;
+  padding: 0;
+  color: var(--wk-ink);
+  animation: wkRevealIn 380ms var(--wk-ease) backwards;
+}
+[data-design="wenku"] .wk-sec-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--wk-line);
+  margin: 20px 0 14px;
+}
+[data-design="wenku"] .wk-sec-title-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+[data-design="wenku"] .wk-sec-title {
+  font-family: var(--wk-font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 0;
+  color: var(--wk-ink);
+}
+[data-design="wenku"] .wk-sec-count {
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--wk-ink-3, var(--wk-muted));
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .wk-sec-meta {
+  flex: none;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  color: var(--wk-code);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 既有分区标题：单一 20px 粗体，不再加方块 / 细线等装饰 */
+[data-design="wenku"] .section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0 14px;
+  font-family: var(--wk-font-sans);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--wk-ink);
+  animation: wkRevealIn 380ms var(--wk-ease) backwards;
+}
+[data-design="wenku"] .section-title::before,
+[data-design="wenku"] .section-title::after { content: none; }
+[data-design="wenku"] .section-title .count {
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--wk-ink-3, var(--wk-muted));
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .detail-section-title,
+[data-design="wenku"] .series-title { gap: 8px; font-family: var(--wk-font-sans); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--wk-ink); }
+[data-design="wenku"] .detail-section-title::before,
+[data-design="wenku"] .series-title::before,
+[data-design="wenku"] .detail-section-title::after { content: none; }
+[data-design="wenku"] .detail-section-title .count { font-family: var(--wk-font-sans); color: var(--wk-ink-3, var(--wk-muted)); font-variant-numeric: tabular-nums; }
+[data-design="wenku"] .series-title .count { font-family: var(--wk-font-sans); font-size: 13px; background: var(--wk-raised); color: var(--wk-muted); border-radius: 999px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+[data-design="wenku"] .series-viewall { color: var(--wk-accent); border-radius: 999px; }
+[data-design="wenku"] .tag-section-title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+[data-design="wenku"] .tag-section-title .count { font-family: var(--wk-font-sans); font-size: 13px; color: var(--wk-code); font-variant-numeric: tabular-nums; }
+[data-design="wenku"] .author-head-name { font-family: var(--wk-font-sans); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: var(--wk-ink); }
+[data-design="wenku"] .author-head-count { font-family: var(--wk-font-sans); font-size: 13px; color: var(--wk-code); font-variant-numeric: tabular-nums; }
+
+/* 推荐栏头：标题贴左，操作贴右 */
+[data-design="wenku"] .rec-head {
+  align-items: center;
+  padding: 0 0 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--wk-line);
+  animation: wkRevealIn 380ms var(--wk-ease) backwards;
+}
+[data-design="wenku"] .rec-head .section-title { flex: 1 1 auto; min-width: 0; margin: 16px 0 0; animation: none; }
+[data-design="wenku"] .rec-head .section-title::after { display: none; }
+[data-design="wenku"] .rec-actions { position: relative; padding-right: 0; }
+[data-design="wenku"] .rec-actions::after { content: none; }
+[data-design="wenku"] .rec-status { font-family: var(--wk-font-sans); font-size: 13px; letter-spacing: 0.06em; color: var(--wk-code); }
+[data-design="wenku"] .rec-refresh { border-radius: 999px; background: var(--wk-milk); border: 0; box-shadow: var(--wk-shadow-cover); color: var(--wk-ink); min-height: 30px; }
+
+/* 排序条 / 排行 tabs：分段胶囊 */
+[data-design="wenku"] .sort-bar,
+[data-design="wenku"] .rank-tabs {
+  position: relative;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--wk-raised);
+  border: 0;
+  animation: wkRevealIn 380ms var(--wk-ease) backwards;
+}
+[data-design="wenku"] .sort-bar::before,
+[data-design="wenku"] .rank-tabs::before,
+[data-design="wenku"] .sort-bar::after,
+[data-design="wenku"] .rank-tabs::after { content: none; }
+[data-design="wenku"] .sort-label {
+  padding: 0 8px 0 10px;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--wk-code);
+}
+[data-design="wenku"] .sort-chip,
+[data-design="wenku"] .rank-tab { border-radius: 999px; color: var(--wk-muted); font-size: 13px; font-weight: 600; letter-spacing: 0; }
+[data-design="wenku"] .sort-chip.active,
+[data-design="wenku"] .rank-tab.active { background: var(--wk-milk); color: var(--wk-ink); box-shadow: var(--wk-shadow-cover); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .sort-chip:hover,
+  [data-design="wenku"] .rank-tab:hover { color: var(--wk-ink); }
+}
+
+/* 筛选 / 标签胶囊 */
+[data-design="wenku"] .filter-chip,
+[data-design="wenku"] .tag-pill,
+[data-design="wenku"] .recent-search-item {
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--wk-milk);
+  color: var(--wk-muted);
+  border: 0;
+  box-shadow: var(--wk-shadow-cover);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+[data-design="wenku"] .filter-chip .count,
+[data-design="wenku"] .tag-pill .count { font-family: var(--wk-font-sans); font-size: 13px; letter-spacing: 0.04em; }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .filter-chip:hover,
+  [data-design="wenku"] .tag-pill:hover,
+  [data-design="wenku"] .recent-search-item:hover { color: var(--wk-ink); background: var(--wk-surface); }
+}
+[data-design="wenku"] .filter-chip.active,
+[data-design="wenku"] .tag-pill.active { background: var(--wk-ink); color: var(--wk-bg); box-shadow: none; }
+[data-design="wenku"] .filter-chip.active .count,
+[data-design="wenku"] .tag-pill.active .count { color: var(--wk-bg); opacity: 0.7; }
+[data-design="wenku"] .filter-clear { border-radius: 999px; background: var(--wk-accent-soft); color: var(--wk-accent); border: 0; }
+[data-design="wenku"] .scroll-btn { border-radius: 10px; background: var(--wk-milk); border: 0; box-shadow: var(--wk-shadow-cover); color: var(--wk-ink); }
+[data-design="wenku"] .source-select { border-radius: 10px; background: var(--wk-milk); border: 0; box-shadow: var(--wk-shadow-cover); color: var(--wk-ink); }
+[data-design="wenku"] .author-chip { border-radius: 999px; color: var(--wk-accent); background: var(--wk-accent-soft); border: 0; }
+
+/* ==========================================================================
+   5. 无边框书籍网格 BookCollectionGrid（spatial 封面网格 + 统一排版）
+   ========================================================================== */
+[data-design="wenku"] .manga-card,
+[data-design="wenku"] .series-card,
+[data-design="wenku"] body[data-layout] .manga-card,
+[data-design="wenku"] body[data-layout] .series-card {
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: visible;
+  border-radius: 4px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+[data-design="wenku"] .manga-card .manga-cover-wrap,
+[data-design="wenku"] .series-card .series-cover,
+[data-design="wenku"] body[data-layout] .manga-card .manga-cover-wrap,
+[data-design="wenku"] body[data-layout] .series-card .series-cover {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 30 / 41;
+  flex: none;
+  margin: 0;
+  border: 1px solid var(--wk-line);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--wk-raised);
+  box-shadow: 0 6px 18px -6px rgba(24, 23, 20, 0.14);
+  transition: transform 0.22s var(--wk-ease), box-shadow 0.22s var(--wk-ease);
+}
+[data-design="wenku"] .manga-cover-wrap::after,
+[data-design="wenku"][data-theme="light"] .manga-cover-wrap::after {
+  box-shadow: inset 3px 0 6px -4px rgba(0, 0, 0, 0.42);
+}
+[data-design="wenku"] .comic-cover,
+[data-design="wenku"] .continue-cover,
+[data-design="wenku"] .hero-pragmatic .hero-cover-art,
+[data-design="wenku"] .rank-cover,
+[data-design="wenku"] .profile-cover,
+[data-design="wenku"] .volume-thumb,
+[data-design="wenku"] .shelf-preview-cover,
+[data-design="wenku"] .skeleton-cover,
+[data-design="wenku"] .detail-cover,
+[data-design="wenku"] .flip-ghost-proxy { border-radius: 4px; }
+[data-design="wenku"] .shelf-preview-cover,
+[data-design="wenku"] .skeleton-cover { aspect-ratio: 30 / 41; }
+
+/* spatial：无边框 30:41 封面网格（pragmatic 走 15.4 扁平书目目录） */
+[data-design="wenku"] body[data-layout="spatial"] .manga-grid,
+[data-design="wenku"] body[data-layout="spatial"] .series-cards-grid,
+[data-design="wenku"] body[data-layout="spatial"] .library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 22px 16px;
+}
+[data-design="wenku"] body[data-layout="spatial"] .manga-grid.series-container { display: block; }
+@media (max-width: 520px) {
+  [data-design="wenku"] body[data-layout="spatial"] .manga-grid,
+  [data-design="wenku"] body[data-layout="spatial"] .series-cards-grid,
+  [data-design="wenku"] body[data-layout="spatial"] .library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px 10px;
+  }
+}
+
+/* 封面零装饰角标：只保留功能性 2px 进度线 */
+[data-design="wenku"] .wk-vol-tag,
+[data-design="wenku"] .badge-translated,
+[data-design="wenku"] .badge-bookmark,
+[data-design="wenku"] .series-count-badge,
+[data-design="wenku"] .wk-card-code { display: none !important; }
+
+/* 标题与次要信息直接落在纸面上（spatial 封面网格） */
+[data-design="wenku"] body[data-layout="spatial"] .manga-meta-wrapper {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 2px 0;
+  background: none;
+  z-index: auto;
+}
+[data-design="wenku"] body[data-layout="spatial"] .manga-meta-wrapper .title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.005em;
+  color: var(--wk-ink);
+  text-shadow: none;
+}
+[data-design="wenku"] body[data-layout="spatial"] .manga-meta-wrapper .author {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--wk-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] body[data-layout="spatial"] .manga-card { border-radius: 4px; }
+[data-design="wenku"] body[data-layout="spatial"] .manga-card .manga-cover-wrap { border-radius: 4px; }
+/* spatial 模式不显示扁平目录专属的标签 / 进度条 / 箭头 */
+[data-design="wenku"] body[data-layout="spatial"] .wk-flat-tags,
+[data-design="wenku"] body[data-layout="spatial"] .wk-flat-prog,
+[data-design="wenku"] body[data-layout="spatial"] .wk-flat-chevron { display: none !important; }
+
+[data-design="wenku"] .manga-meta-wrapper .author .ico { color: var(--wk-code); }
+[data-design="wenku"] .manga-card:focus-visible,
+[data-design="wenku"] .rec-refresh:focus-visible,
+[data-design="wenku"] .rec-scroll:focus-visible { outline: 2px solid var(--wk-accent); outline-offset: 3px; border-radius: 4px; }
+[data-design="wenku"] .manga-card:not(.manga-card--missing):active { transform: scale(0.975); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .manga-card:not(.manga-card--missing):hover { transform: none; box-shadow: none; }
+  [data-design="wenku"] body[data-layout="spatial"] .manga-card:not(.manga-card--missing):hover .manga-cover-wrap {
+    box-shadow: 0 6px 18px -6px rgba(24, 23, 20, 0.14);
+    transform: translate3d(0, -2px, 0);
+  }
+}
+[data-design="wenku"] .manga-card--missing .manga-cover-wrap { opacity: 0.55; filter: grayscale(1) contrast(0.9); }
+
+/* 仅保留缺失状态；装饰性书签角标已移除 */
+[data-design="wenku"] .badge-missing { background: var(--wk-danger); border-radius: 999px; }
+/* 封面底部 2px 阅读进度发丝线（唯一保留的封面覆盖物） */
+[data-design="wenku"] .wk-card-prog {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 2px;
+  background: rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+[data-design="wenku"] .wk-card-prog i { display: block; height: 100%; background: var(--wk-accent); }
+[data-design="wenku"] .manga-cover-wrap .progress-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  height: 2px;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+[data-design="wenku"] .manga-cover-wrap:has(.wk-card-prog) .progress-indicator { display: none !important; }
+[data-design="wenku"] .progress-indicator { border-radius: 999px; background: rgba(255, 255, 255, 0.35); }
+[data-design="wenku"] .progress-indicator .fill,
+[data-design="wenku"] .progress-fill,
+[data-design="wenku"] .continue-progress-bar .fill,
+[data-design="wenku"] .profile-progress-bar .fill { background: var(--wk-accent); }
+[data-design="wenku"] .progress-bar,
+[data-design="wenku"] .continue-progress-bar,
+[data-design="wenku"] .profile-progress-bar,
+[data-design="wenku"] .jm-progress { background: var(--wk-raised); border-radius: 999px; }
+[data-design="wenku"] .series-count-badge {
+  background: var(--wk-ink);
+  color: var(--wk-bg);
+  border-radius: 999px;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-design="wenku"] .rec-chapters,
+[data-design="wenku"] .online-src-badge {
+  background: var(--wk-glass-heavy);
+  color: var(--wk-ink);
+  border: 0;
+  border-radius: 999px;
+  box-shadow: var(--wk-shadow-cover);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+[data-design="wenku"] .rec-cell--today .manga-card { box-shadow: none; }
+[data-design="wenku"] .rec-cell--today .manga-cover-wrap {
+  box-shadow: 0 0 0 2px var(--wk-accent), 0 10px 22px rgba(24, 22, 18, 0.14);
+}
+[data-design="wenku"][data-theme="dark"] .rec-cell--today .manga-cover-wrap {
+  box-shadow: 0 0 0 2px var(--wk-accent), 0 10px 22px rgba(0, 0, 0, 0.42);
+}
+/* 今日精选：档案馆书票式油墨印章（覆盖旧版玻璃渐变角标） */
+[data-design="wenku"] .rec-badge,
+[data-design="wenku"] .rec-cell--today:not(:has(.rec-badge))::after {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--wk-accent);
+  color: #FAF8F4;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 3px 9px rgba(24, 22, 18, 0.20);
+  font-family: var(--wk-font-sans);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-design="wenku"] .skeleton-title { border-radius: 4px; background: var(--wk-raised); }
+[data-design="wenku"] .skeleton-cover {
+  background: linear-gradient(110deg, var(--wk-raised) 25%, var(--wk-raised-hi) 45%, var(--wk-raised) 65%);
+  background-size: 200% 100%;
+  box-shadow: none;
+}
+[data-design="wenku"] .flip-ghost-proxy { box-shadow: var(--wk-shadow-float); }
+
+/* ==========================================================================
+   5.5 连通式分段控件 Connected Segmented Control（.wk-seg）
+   ========================================================================== */
+[data-design="wenku"] .wk-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--wk-surface-2, rgba(28, 27, 24, 0.05));
+  border: 1px solid var(--wk-line);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-design="wenku"] .wk-seg::-webkit-scrollbar { display: none; }
+[data-design="wenku"] .wk-seg-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wk-muted);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+[data-design="wenku"] .wk-seg-btn.active {
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .wk-seg-btn:hover { color: var(--wk-ink); }
+  [data-design="wenku"] .wk-seg-btn.active:hover { color: var(--wk-ink); background: var(--wk-surface); }
+}
+[data-design="wenku"] .wk-seg-btn:focus-visible { outline: 2px solid var(--wk-accent); outline-offset: 1px; }
+[data-design="wenku"] .wk-inline-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--wk-accent-soft);
+  color: var(--wk-accent);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+[data-design="wenku"] .wk-inline-action:active { transform: scale(0.97); }
+
+/* 继续阅读 / Hero */
+[data-design="wenku"] .hero-pragmatic,
+[data-design="wenku"] .continue-card {
+  gap: 16px;
+  padding: 12px 16px 12px 14px;
+  background: var(--wk-surface);
+  border: 0;
+  border-radius: var(--wk-radius-card);
+  box-shadow: var(--wk-shadow-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-design="wenku"] .hero-pragmatic .hero-cover-art,
+[data-design="wenku"] .continue-cover { width: 72px; height: auto; margin-right: 4px; box-shadow: var(--wk-shadow-cover); }
+[data-design="wenku"] .hero-pragmatic .hero-title,
+[data-design="wenku"] .continue-info .title { font-family: var(--wk-font-sans); font-size: 14px; font-weight: 700; letter-spacing: -0.01em; color: var(--wk-ink); }
+[data-design="wenku"] .hero-pragmatic .hero-sub,
+[data-design="wenku"] .continue-info .author,
+[data-design="wenku"] .continue-info .meta { color: var(--wk-muted); }
+[data-design="wenku"] .continue-info .meta,
+[data-design="wenku"] .hero-pragmatic .hero-sub { font-variant-numeric: tabular-nums; }
+[data-design="wenku"] .hero-spatial { border-radius: var(--wk-radius-card); box-shadow: var(--wk-shadow-float); border: 0; }
+[data-design="wenku"] .hero-spatial .hero-overlay { background: linear-gradient(to top, rgba(28, 27, 24, 0.94) 0%, rgba(28, 27, 24, 0.62) 52%, transparent 100%); }
+[data-design="wenku"] .hero-spatial .hero-title { font-family: var(--wk-font-sans); letter-spacing: -0.01em; }
+
+/* 排行榜 / 个人中心 / 书架列表 */
+[data-design="wenku"] .rank-item,
+[data-design="wenku"] .profile-item,
+[data-design="wenku"] .shelf-item,
+[data-design="wenku"] .shelf-card,
+[data-design="wenku"] .download-item,
+[data-design="wenku"] .missing-notice,
+[data-design="wenku"] .volume-item { border-radius: var(--wk-radius-card); }
+[data-design="wenku"] .rank-item,
+[data-design="wenku"] .profile-item {
+  gap: 14px;
+  padding: 10px 14px;
+  background: var(--wk-surface);
+  border: 0;
+  box-shadow: var(--wk-shadow-card);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .rank-item:hover,
+  [data-design="wenku"] .profile-item:hover,
+  [data-design="wenku"] .shelf-item:hover { background: var(--wk-milk); }
+}
+[data-design="wenku"] .rank-num { font-family: var(--wk-font-sans); font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--wk-code); }
+[data-design="wenku"] .rank-num.top1 { color: var(--wk-accent); }
+[data-design="wenku"] .rank-num.top2 { color: var(--wk-muted); }
+[data-design="wenku"] .rank-num.top3 { color: var(--wk-warn); }
+[data-design="wenku"] .rank-cover,
+[data-design="wenku"] .profile-cover { width: 3rem; min-width: 3rem; margin-right: 4px; box-shadow: var(--wk-shadow-cover); }
+[data-design="wenku"] .rank-title,
+[data-design="wenku"] .profile-info .title { color: var(--wk-ink); letter-spacing: -0.005em; }
+[data-design="wenku"] .rank-meta,
+[data-design="wenku"] .profile-info .author,
+[data-design="wenku"] .profile-info .meta { color: var(--wk-muted); }
+[data-design="wenku"] .rank-meta .ico,
+[data-design="wenku"] .profile-info .meta .ico { color: var(--wk-code); }
+[data-design="wenku"] .profile-arrow { color: var(--wk-code); }
+[data-design="wenku"] .profile-progress-bar { margin-top: 8px; height: 3px; }
+[data-design="wenku"] .profile-item--missing .title { color: var(--wk-muted); }
+[data-design="wenku"] .profile-loading,
+[data-design="wenku"] .empty-state,
+[data-design="wenku"] .search-empty { color: var(--wk-muted); }
+[data-design="wenku"] .empty-state .hint { color: var(--wk-code); }
+[data-design="wenku"] .missing-notice { color: var(--wk-danger); background: rgba(194, 65, 58, 0.08); border: 0; }
+
+[data-design="wenku"] .shelf-item,
+[data-design="wenku"] .shelf-card {
+  padding: 12px;
+  background: var(--wk-surface);
+  border: 0;
+  box-shadow: var(--wk-shadow-card);
+}
+[data-design="wenku"] .shelf-item.active,
+[data-design="wenku"] .shelf-card.active {
+  border: 0;
+  box-shadow: 0 0 0 1.5px var(--wk-accent);
+  background: var(--wk-accent-soft);
+}
+[data-design="wenku"] .shelf-previews { gap: 5px; }
+[data-design="wenku"] .shelf-preview-cover { background: var(--wk-raised); box-shadow: var(--wk-shadow-cover); }
+[data-design="wenku"] .shelf-name { color: var(--wk-ink); letter-spacing: -0.005em; }
+[data-design="wenku"] .shelf-count { font-family: var(--wk-font-sans); font-size: 13px; letter-spacing: 0.06em; color: var(--wk-code); }
+[data-design="wenku"] .comic-card { min-height: 0; }
+
+/* 最近下载记录 */
+[data-design="wenku"] .download-list { display: flex; flex-direction: column; gap: 8px; }
+[data-design="wenku"] .download-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--wk-surface);
+  border: 0;
+  box-shadow: var(--wk-shadow-card);
+  font-size: 13px;
+}
+[data-design="wenku"] .dl-dot { flex: 0 0 auto; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--wk-ok); box-shadow: 0 0 0 2px var(--wk-surface); }
+[data-design="wenku"] .dl-dot.fail { background: var(--wk-danger); }
+[data-design="wenku"] .dl-body { flex: 1; min-width: 0; }
+[data-design="wenku"] .dl-title { color: var(--wk-ink); font-weight: 600; }
+[data-design="wenku"] .dl-count { margin-left: 8px; font-family: var(--wk-font-sans); font-size: 13px; font-weight: 500; letter-spacing: 0.06em; color: var(--wk-code); }
+[data-design="wenku"] .dl-meta,
+[data-design="wenku"] .dl-files { margin-top: 2px; font-size: 13px; color: var(--wk-muted); word-break: break-all; }
+[data-design="wenku"] .dl-files.dl-err,
+[data-design="wenku"] .dl-err { color: var(--wk-danger); }
+
+/* ==========================================================================
+   6. 搜索页 / 在线页
+   ========================================================================== */
+[data-design="wenku"] .search-input {
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--wk-milk);
+  color: var(--wk-ink);
+  box-shadow: var(--wk-shadow-card);
+}
+[data-design="wenku"] .search-input::placeholder { color: var(--wk-code); }
+[data-design="wenku"] .search-input:focus { background: var(--wk-milk); border-color: transparent; box-shadow: 0 0 0 3px var(--wk-accent-soft), var(--wk-shadow-card); }
+[data-design="wenku"] .search-clear { border-radius: 50%; background: var(--wk-raised); color: var(--wk-muted); }
+[data-design="wenku"] .search-initial p { color: var(--wk-muted) !important; }
+[data-design="wenku"] .action-btn {
+  height: 40px;
+  border-radius: 999px;
+  background: var(--wk-milk);
+  border: 0;
+  color: var(--wk-ink);
+  font-weight: 600;
+  letter-spacing: 0;
+  box-shadow: var(--wk-shadow-card);
+}
+[data-design="wenku"] .action-btn.accent { background: var(--wk-accent); color: var(--wk-on-accent); box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .action-btn:hover { background: var(--wk-surface); }
+  [data-design="wenku"] .action-btn.accent:hover { background: var(--wk-accent-hover); }
+}
+
+/* ==========================================================================
+   7. 详情页 / 作者页
+   ========================================================================== */
+[data-design="wenku"] .detail-back {
+  position: static;
+  margin: 0;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  border: 1px solid var(--wk-line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wk-ink);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-design="wenku"] .author-back { background: var(--wk-milk); border: 0; box-shadow: var(--wk-shadow-card); border-radius: 999px; color: var(--wk-ink); }
+[data-design="wenku"] .detail-title {
+  font-family: var(--wk-font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--wk-ink);
+}
+[data-design="wenku"] .detail-sub { color: var(--wk-muted); }
+[data-design="wenku"] .detail-tags { gap: 10px; }
+[data-design="wenku"] .detail-tag {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--wk-muted);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+[data-design="wenku"] .detail-authors .author-chip {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--wk-muted);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+[data-design="wenku"] .detail-start {
+  height: 44px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--wk-ink);
+  color: var(--wk-bg);
+  box-shadow: none;
+  font-family: var(--wk-font-sans);
+  letter-spacing: 0.01em;
+  font-weight: 700;
+}
+[data-design="wenku"] .detail-start .sub { opacity: 0.72; font-weight: 500; }
+[data-design="wenku"] .volume-list { gap: 6px; }
+[data-design="wenku"] .volume-item { padding: 8px 12px; background: var(--wk-surface); border: 0; box-shadow: var(--wk-shadow-card); }
+[data-design="wenku"] .volume-item.active { box-shadow: 0 0 0 1.5px var(--wk-accent); background: var(--wk-accent-soft); }
+[data-design="wenku"] .volume-thumb { width: 42px; height: auto; aspect-ratio: 30 / 41; margin-right: 4px; }
+[data-design="wenku"] .volume-name { color: var(--wk-ink); }
+[data-design="wenku"] .volume-state { color: var(--wk-code); }
+[data-design="wenku"] .volume-state.reading { color: var(--wk-accent); }
+[data-design="wenku"] .volume-state.read { color: var(--wk-muted); }
+[data-design="wenku"] .volume-badge { border-radius: 999px; background: var(--wk-accent); color: var(--wk-on-accent); letter-spacing: 0; }
+[data-design="wenku"] .volume-badge.read { background: var(--wk-raised-hi); color: var(--wk-muted); }
+[data-design="wenku"] .comment-nick,
+[data-design="wenku"] .comment-text { border-radius: 10px; background: var(--wk-raised); border: 0; color: var(--wk-ink); }
+[data-design="wenku"] .comment-nick:focus,
+[data-design="wenku"] .comment-text:focus { background: var(--wk-milk); box-shadow: 0 0 0 3px var(--wk-accent-soft); }
+[data-design="wenku"] .comment-submit { border-radius: 999px; background: var(--wk-accent); color: var(--wk-on-accent); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .comment-submit:hover { background: var(--wk-accent-hover); }
+}
+[data-design="wenku"] .comment-item { border-top-color: var(--wk-line); }
+[data-design="wenku"] .comment-name { color: var(--wk-accent); }
+[data-design="wenku"] .comment-time { font-family: var(--wk-font-sans); font-size: 13px; letter-spacing: 0.06em; color: var(--wk-code); }
+[data-design="wenku"] .comment-body { color: var(--wk-ink); }
+[data-design="wenku"] .comment-empty { color: var(--wk-code); }
+[data-design="wenku"] .detail-chapter-list { gap: 8px; }
+[data-design="wenku"] .detail-chapter-item { border-radius: 12px; background: var(--wk-surface); border: 0; box-shadow: var(--wk-shadow-cover); color: var(--wk-ink); }
+[data-design="wenku"] .detail-chapter-no { font-family: var(--wk-font-sans); font-size: 13px; letter-spacing: 0.06em; color: var(--wk-accent); }
+[data-design="wenku"] .series-badge { border-radius: 999px; background: var(--wk-ink); color: var(--wk-bg); }
+
+/* Section 8 (.wk-wave-*) styles are injected by public/js/wenku-wave.js (#wkWaveStyle) */
+
+/* ==========================================================================
+   9. 移动端浮动底栏（桌面端强制隐藏）
+   ========================================================================== */
+[data-design="wenku"] .bottom-nav {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transform: none;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  min-height: 50px;
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  gap: 0;
+  border-radius: 0;
+  background: rgba(250, 249, 247, 0.90);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  box-shadow: none;
+  border: 0;
+  border-top: 0.5px solid var(--wk-line);
+  justify-content: space-around;
+}
+[data-design="wenku"][data-theme="dark"] .bottom-nav {
+  background: rgba(20, 20, 20, 0.90);
+  border-top-color: rgba(255, 255, 255, 0.09);
+  box-shadow: none;
+}
+[data-design="wenku"] .bottom-nav::before { content: none; }
+/* 桌面端绝不出现移动端浮动底栏 */
+@media (min-width: 900px) {
+  [data-design="wenku"] .bottom-nav { display: none !important; }
+}
+/* 文库风贴底底栏：顶部 2.5px 细线弹簧滑标，支持点击回弹与手指跟手滑选 */
+[data-design="wenku"] .nav-glider,
+[data-design="wenku"] #navGlider {
+  display: block !important;
+  top: 0 !important;
+  bottom: auto !important;
+  height: 2.5px !important;
+  border: 0 !important;
+  border-radius: 0 0 2px 2px !important;
+  background: var(--wk-accent) !important;
+  box-shadow: 0 1px 6px var(--wk-accent-soft) !important;
+}
+
+[data-design="wenku"] .bottom-nav .nav-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 44px;
+  padding: 3px 2px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--wk-muted);
+  font-family: var(--wk-font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.16s var(--wk-ease), transform 0.14s var(--wk-ease);
+}
+[data-design="wenku"] .bottom-nav .nav-item:active { transform: scale(0.94); }
+[data-design="wenku"] .bottom-nav .nav-item::before,
+[data-design="wenku"] .bottom-nav .nav-item::after,
+[data-design="wenku"] .bottom-nav .nav-item:has(.wk-nav-bar)::after,
+[data-design="wenku"] .bottom-nav .wk-nav-bar { display: none !important; content: none !important; }
+[data-design="wenku"] .bottom-nav .wk-nav-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+[data-design="wenku"] .bottom-nav .wk-nav-ico svg,
+[data-design="wenku"] .bottom-nav .wk-nav-ico .ico-nav {
+  width: 19px;
+  height: 19px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[data-design="wenku"] .bottom-nav .nav-item.active .wk-nav-ico svg,
+[data-design="wenku"] .bottom-nav .nav-item.active .wk-nav-ico .ico-nav { stroke-width: 2.1; }
+[data-design="wenku"] .bottom-nav .wk-nav-txt { font-size: 10.5px; font-weight: 500; line-height: 1; letter-spacing: 0.01em; }
+[data-design="wenku"] .bottom-nav .nav-item.active .wk-nav-txt { font-weight: 600; }
+[data-design="wenku"] .bottom-nav .nav-item.active,
+[data-design="wenku"] .bottom-nav.has-glider .nav-item.active {
+  background: transparent;
+  color: var(--wk-accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .bottom-nav .nav-item:hover { color: var(--wk-ink); }
+}
+@media (max-width: 420px) {
+  [data-design="wenku"] .bottom-nav .nav-item { min-width: 0; padding: 3px 2px; }
+}
+
+/* ==========================================================================
+   10. 6 色色卡选择器（1:1 对齐 settings.png）
+   ========================================================================== */
+[data-design="wenku"] .wk-appearance-card {
+  padding: 2px 0 18px;
+  margin-bottom: 18px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+[data-design="wenku"] .wk-appearance-card .wk-sec-row { margin-top: 8px; }
+[data-design="wenku"] .wk-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 10px;
+  margin: 10px 0 18px;
+}
+[data-design="wenku"] .wk-palette-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wk-ink);
+  font-family: var(--wk-font-sans);
+  cursor: pointer;
+  transition: transform 0.14s var(--wk-ease);
+}
+[data-design="wenku"] .wk-palette-tile:active { transform: scale(0.96); }
+[data-design="wenku"] .wk-palette-swatch-box {
+  width: 100%;
+  padding: 3px;
+  border-radius: 7px;
+  border: 1.5px solid var(--wk-line);
+  background: var(--wk-surface);
+  transition: border-color 0.18s var(--wk-ease), box-shadow 0.18s var(--wk-ease);
+}
+[data-design="wenku"] .wk-palette-tile.active .wk-palette-swatch-box,
+[data-design="wenku"] .wk-palette-tile[aria-checked="true"] .wk-palette-swatch-box {
+  border-color: var(--wk-accent);
+  box-shadow: 0 0 0 1px var(--wk-accent);
+}
+[data-design="wenku"] .wk-palette-bars {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  height: 44px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+[data-design="wenku"] .wk-palette-bars i {
+  flex: 1 1 0;
+  display: block;
+  height: 100%;
+}
+[data-design="wenku"] .wk-palette-name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--wk-ink);
+  text-align: center;
+}
+[data-design="wenku"] .wk-palette-tile.active .wk-palette-name {
+  font-weight: 700;
+  color: var(--wk-accent);
+}
+[data-design="wenku"] .wk-appearance-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+[data-design="wenku"] .wk-appearance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  margin: 0;
+}
+[data-design="wenku"] .wk-appearance-row > .wk-seg { flex: 0 1 auto; }
+[data-design="wenku"] .wk-appearance-row .wk-seg-btn { height: 30px; }
+[data-design="wenku"] .wk-appearance-row-label,
+[data-design="wenku"] .wk-appearance-label {
+  flex: none;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wk-muted);
+  line-height: 1.2;
+}
+[data-design="wenku"] .wk-appearance-chip {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--wk-surface);
+  color: var(--wk-muted);
+  box-shadow: var(--wk-shadow-lens);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s var(--wk-ease), color 0.18s var(--wk-ease), transform 0.14s var(--wk-ease);
+}
+[data-design="wenku"] .wk-appearance-chip:active { transform: scale(0.96); }
+[data-design="wenku"] .wk-appearance-chip.active {
+  background: var(--wk-accent-soft);
+  color: var(--wk-accent);
+  box-shadow: none;
+}
+
+/* Section 11 (.wk-archive-shelf) is frameless on milk paper and styled by wenku-wave.js */
+
+/* ==========================================================================
+   12. 有限时钟入场动效（ArchiveMotionScope）
+   ========================================================================== */
+@keyframes wkRevealIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes wkRuleIn {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+[data-design="wenku"] .tag-section-header,
+[data-design="wenku"] .continue-card,
+[data-design="wenku"] .hero-pragmatic,
+[data-design="wenku"] .hero-spatial,
+[data-design="wenku"] .search-bar,
+[data-design="wenku"] .search-actions,
+[data-design="wenku"] .search-initial,
+[data-design="wenku"] .rank-tabs,
+[data-design="wenku"] .author-head,
+[data-design="wenku"] .detail-hero,
+[data-design="wenku"] .detail-back { animation: wkRevealIn 380ms var(--wk-ease) backwards; }
+[data-design="wenku"] .manga-grid .manga-card:nth-child(-n+12),
+[data-design="wenku"] .ranking-list .rank-item:nth-child(-n+12),
+[data-design="wenku"] .profile-list .profile-item:nth-child(-n+12),
+[data-design="wenku"] .shelves-list .shelf-item:nth-child(-n+12),
+[data-design="wenku"] .volume-list .volume-item:nth-child(-n+12) {
+  animation: wkRevealIn 380ms var(--wk-ease) backwards;
+}
+/* 12 张推荐卡共用同一入场动画与节奏，不再对前 6 张做特殊拆分。 */
+[data-design="wenku"] .recommend-strip .rec-cell .manga-card {
+  animation: wkRevealIn 420ms var(--wk-ease) backwards;
+}
+[data-design="wenku"] .wk-static { animation: none !important; opacity: 1 !important; transform: none !important; }
+[data-design="wenku"] .wk-static::before,
+[data-design="wenku"] .wk-static::after { animation: none !important; }
+
+/* ==========================================================================
+   13. 登录页（login.html 中的档案样式）
+   ========================================================================== */
+[data-design="wenku"] {
+  --bg-page: var(--wk-bg);
+  --glass-panel: var(--wk-glass);
+  --line: var(--wk-line);
+  --text-main: var(--wk-ink);
+  --text-sub: var(--wk-muted);
+  --accent: var(--wk-accent);
+  --danger: var(--wk-danger);
+  --input-bg: var(--wk-raised);
+  --placeholder: var(--wk-code);
+  --card-shadow: var(--wk-shadow-float);
+}
+[data-design="wenku"][data-theme="dark"] { --line: var(--wk-line); --text-main: var(--wk-ink); --text-sub: var(--wk-muted); --input-bg: var(--wk-raised); }
+[data-design="wenku"] .bg-glow { display: none; }
+/* 登录页沿用纯净博物馆纸面：无方格、无环境光斑、无斜切几何面 */
+[data-design="wenku"] body { background: var(--wk-bg); background-image: none; }
+[data-design="wenku"] body::before,
+[data-design="wenku"] body::after { content: none; display: none; }
+[data-design="wenku"] .login-card {
+  position: relative;
+  padding: 36px 28px 28px;
+  border-radius: 20px;
+  border: 0;
+  background: var(--wk-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--wk-shadow-float);
+  color: var(--wk-ink);
+}
+/* 卡片右上角档案编号 */
+[data-design="wenku"] .login-card::after {
+  content: none !important;
+  /* duplicate removed */
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--wk-code);
+  pointer-events: none;
+}
+[data-design="wenku"] .wk-login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+[data-design="wenku"] .wk-login-brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: #232320;
+  color: #F4F3EF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+[data-design="wenku"] .wk-login-brand-text {
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  color: var(--wk-code);
+}
+[data-design="wenku"] .login-logo .icon { margin-bottom: 12px; }
+[data-design="wenku"] .login-logo stop:first-child { stop-color: var(--wk-accent); }
+[data-design="wenku"] .login-logo stop:last-child { stop-color: var(--wk-accent-hover); }
+[data-design="wenku"] .login-logo h1 { font-family: var(--wk-font-sans); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; color: var(--wk-ink); }
+[data-design="wenku"] .login-logo .sub { color: var(--wk-muted); letter-spacing: 0; }
+[data-design="wenku"] .oneclick-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: var(--wk-raised);
+  border: 0;
+  color: var(--wk-muted);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+[data-design="wenku"] .oneclick-badge svg { margin-right: 0 !important; }
+[data-design="wenku"] .input-group input {
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--wk-milk);
+  color: var(--wk-ink);
+  box-shadow: var(--wk-shadow-cover);
+  font-family: var(--wk-font-sans);
+  transition: border-color 0.18s var(--wk-ease), background-color 0.18s var(--wk-ease), box-shadow 0.18s var(--wk-ease);
+}
+[data-design="wenku"] .input-group input::placeholder { color: var(--wk-code); }
+[data-design="wenku"] .input-group input:focus { border-color: transparent; background: var(--wk-surface); box-shadow: 0 0 0 3px var(--wk-accent-soft), var(--wk-shadow-cover); }
+[data-design="wenku"] .remember-row { color: var(--wk-muted); letter-spacing: 0; }
+[data-design="wenku"] .remember-row input { accent-color: var(--wk-accent); }
+[data-design="wenku"] .btn-login {
+  border-radius: 999px;
+  background: var(--wk-accent);
+  color: var(--wk-on-accent);
+  letter-spacing: 0;
+  font-weight: 700;
+  box-shadow: var(--wk-shadow-card);
+  transition: transform 0.15s var(--spring), opacity 0.2s, background-color 0.18s var(--wk-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .btn-login:hover { background: var(--wk-accent-hover); }
+}
+[data-design="wenku"] .btn-login .spinner { border-color: var(--wk-accent-soft); border-top-color: var(--wk-on-accent); }
+[data-design="wenku"] .error-msg span { border-radius: 12px; color: var(--wk-danger); background: rgba(194, 65, 58, 0.08); border: 0; }
+[data-design="wenku"] .login-footer { color: var(--wk-code); letter-spacing: 0.06em; }
+[data-design="wenku"] .login-footer::before { content: none; }
+[data-design="wenku"] .login-footer::after { content: none; }
+@media (max-width: 380px) {
+  [data-design="wenku"] .login-card { padding: 30px 20px 22px; border-radius: 20px; }
+}
+
+/* 登录页右上角轻量双切换：文库/玻璃 · 明/暗（HTML 带 hidden，仅在文库风显示） */
+[data-design="wenku"] .wk-login-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: fixed;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 2;
+}
+[data-design="wenku"] .wk-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--wk-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--wk-ink);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: var(--wk-shadow-lens);
+  transition: transform 0.14s var(--wk-ease), background-color 0.18s var(--wk-ease);
+}
+[data-design="wenku"] .wk-switch-btn .wk-switch-ico { width: 18px; height: 18px; display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+[data-design="wenku"] .wk-switch-btn .wk-switch-label { line-height: 1; white-space: nowrap; }
+[data-design="wenku"] .wk-switch-btn:active { transform: scale(0.94); }
+[data-design="wenku"] .wk-switch-btn[aria-pressed="true"] { background: var(--wk-ink); color: var(--wk-bg); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .wk-switch-btn:hover { background: var(--wk-glass-heavy); }
+  [data-design="wenku"] .wk-switch-btn[aria-pressed="true"]:hover { background: var(--wk-ink); color: var(--wk-bg); }
+}
+@media (max-width: 480px) {
+  [data-design="wenku"] .wk-switch-btn { width: 36px; padding: 0; }
+  [data-design="wenku"] .wk-switch-btn .wk-switch-label { display: none; }
+}
+
+/* ==========================================================================
+   14. 无障碍
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  [data-design="wenku"] *,
+  [data-design="wenku"] *::before,
+  [data-design="wenku"] *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-design="wenku"] .bottom-nav,
+  [data-design="wenku"] .modal-box,
+  [data-design="wenku"] .sel-bar,
+  [data-design="wenku"] .context-menu,
+  [data-design="wenku"] .fn-toast,
+  [data-design="wenku"] .detail-back,
+  [data-design="wenku"] .wk-switch-btn {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background-color: var(--wk-surface) !important;
+  }
+}
+
+/* ==========================================================================
+   14b. 文库风抽屉收起与窄屏刊头防挤压微调
+   ========================================================================== */
+[data-design="wenku"] .tag-section.collapsed {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  border-bottom-width: 0 !important;
+  pointer-events: none;
+  visibility: hidden;
+}
+@media (max-width: 520px) {
+  [data-design="wenku"] .header-container { padding: max(10px, env(safe-area-inset-top)) 12px 10px; gap: 6px; max-width: 100%; overflow: hidden; }
+  [data-design="wenku"] .header-container h1,
+  [data-design="wenku"] .wk-masthead #pageTitle { font-size: 20px; max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  [data-design="wenku"] .header-actions { gap: 3px; flex: 0 0 auto; min-width: 0; }
+  [data-design="wenku"] .header-actions .icon-btn,
+  [data-design="wenku"] .design-switch-btn { width: 34px; height: 34px; min-width: 34px; }
+  [data-design="wenku"] .header-actions .icon-btn svg,
+  [data-design="wenku"] .ico-hd { width: 18px; height: 18px; }
+  [data-design="wenku"] .header-actions .user-avatar { width: 28px; height: 28px; min-width: 28px; }
+}
+
+/* ==========================================================================
+   15. V3 统一档案版式（Unified Archive Layout）
+   · 首页 / 子库：分区行 + 行内编辑 tabs + 56px 纸质续读书签条 + 档案书卡目录
+   · 详情页：档案 Folio（编号行 + 元数据表 + 扁平纸面目录）
+   · 排行 / 搜索 / 个人中心：发丝线列表
+   所有规则仍限定在 [data-design="wenku"] 之下。本节置于文件末尾，以同等特异性
+   的层叠顺序覆盖第 4 / 5 / 6 / 7 节旧值。
+   ========================================================================== */
+
+/* 15.1 文库风下隐藏旧版 Apple 专属首页区块（排序条 / Hero）
+   推荐栏仅在真正渲染出 12 本推荐卡时才出现，避免空标题占位。 */
+[data-design="wenku"] .sort-bar,
+[data-design="wenku"] .hero-spatial,
+[data-design="wenku"] .hero-pragmatic { display: none !important; }
+[data-design="wenku"] .recommend-strip { display: none !important; }
+
+/* 15.2 分区行 ArchiveSectionRow + 行内编辑 tabs
+   布局由第 4 节 .wk-sec-row 统一承担，这里只保留行内 tab 契约。 */
+[data-design="wenku"] .wk-inline-tabs { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+[data-design="wenku"] .wk-inline-tab {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 3px 0 5px;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wk-muted);
+  cursor: pointer;
+  transition: color 0.16s var(--wk-ease);
+  white-space: nowrap;
+}
+[data-design="wenku"] .wk-inline-tab.active { color: var(--wk-ink); font-weight: 700; }
+[data-design="wenku"] .wk-inline-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--wk-accent);
+}
+
+/* 15.3 52px 横向发丝书签 ResumeStrip */
+[data-design="wenku"] .wk-resume-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 14px;
+  margin: 0 0 18px;
+  border: 1px solid var(--wk-line);
+  border-radius: 6px;
+  background: var(--wk-surface);
+  box-shadow: none;
+  color: var(--wk-ink);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.16s var(--wk-ease), transform 0.14s var(--wk-ease);
+}
+[data-design="wenku"] .wk-resume-strip:active { transform: scale(0.995); background: var(--wk-surface-2); }
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] .wk-resume-strip:hover { background: var(--wk-surface-2); }
+}
+[data-design="wenku"] .wk-resume-cover {
+  width: 30px;
+  height: 41px;
+  border: 1px solid var(--wk-line);
+  border-radius: 4px;
+  overflow: hidden;
+  flex: none;
+  background: var(--wk-raised);
+  box-shadow: 0 6px 18px -6px rgba(24, 23, 20, 0.14);
+}
+[data-design="wenku"] .wk-resume-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+[data-design="wenku"] .wk-resume-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+[data-design="wenku"] .wk-resume-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+[data-design="wenku"] .wk-resume-kicker { display: none !important; }
+[data-design="wenku"] .wk-resume-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wk-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] .wk-resume-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  color: var(--wk-code);
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .wk-resume-bar { flex: 1 1 80px; max-width: 140px; height: 2px; background: var(--wk-raised-hi); border-radius: 1px; overflow: hidden; }
+[data-design="wenku"] .wk-resume-bar i { display: block; height: 100%; background: var(--wk-accent); }
+[data-design="wenku"] .wk-resume-go { flex: none; font-size: 13px; font-weight: 600; color: var(--wk-accent); white-space: nowrap; }
+
+/* ==========================================================================
+   15.4 文库专属档案书卡 Archival Book Cards
+   [data-design="wenku"] body[data-layout="pragmatic"]：有触感的档案卡片网格
+   · 桌面 >=768px：auto-fill 340px 三列；移动端：单列 10px 间距
+   · 72×98 书脊高光封面 + 纸面卡片 + 春日按压回弹
+   ========================================================================== */
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-grid,
+[data-design="wenku"] body[data-layout="pragmatic"] .series-cards-grid,
+[data-design="wenku"] body[data-layout="pragmatic"] .series-grid,
+[data-design="wenku"] body[data-layout="pragmatic"] .library-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  border-top: 0;
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  [data-design="wenku"] body[data-layout="pragmatic"] .manga-grid,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-cards-grid,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-grid,
+  [data-design="wenku"] body[data-layout="pragmatic"] .library-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+@media (min-width: 768px) {
+  [data-design="wenku"] body[data-layout="pragmatic"] .manga-grid,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-cards-grid,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-grid,
+  [data-design="wenku"] body[data-layout="pragmatic"] .library-grid {
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px;
+  }
+}
+/* 系列分区在 pragmatic 下按块堆叠，卡片继续走档案书卡 */
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-grid.series-container { display: block; border-top: 0; }
+[data-design="wenku"] body[data-layout="pragmatic"] .series-section { display: block; margin: 0 0 18px; }
+[data-design="wenku"] body[data-layout="pragmatic"] .series-section .series-cards-grid { margin-bottom: 0; }
+[data-design="wenku"] body[data-layout="pragmatic"] .series-cards-grid,
+[data-design="wenku"] body[data-layout="pragmatic"] .library-grid { margin-bottom: 0; }
+
+/* 卡片本体：厚实纸面 / 发丝边 / 轻微投影 */
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-card,
+[data-design="wenku"] body[data-layout="pragmatic"] .series-card {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  min-height: 122px;
+  padding: 12px 14px;
+  margin: 0;
+  border-radius: 14px;
+  background: var(--wk-surface);
+  border: 1px solid var(--wk-hairline);
+  box-shadow: 0 2px 10px rgba(24, 22, 18, 0.045);
+  aspect-ratio: auto;
+  overflow: hidden;
+  transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+}
+[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .manga-card,
+[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .series-card {
+  background: #1A1E26;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+/* 悬停：轻微抬起 + 边框泛主色；按下：春日回弹压缩 */
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] body[data-layout="pragmatic"] .manga-card:not(.manga-card--missing):hover,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(24, 22, 18, 0.10);
+    border-color: var(--wk-line-strong);
+    border-color: color-mix(in srgb, var(--wk-accent) 38%, var(--wk-hairline));
+  }
+  [data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .manga-card:not(.manga-card--missing):hover,
+  [data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .series-card:hover {
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.42);
+  }
+  [data-design="wenku"] body[data-layout="pragmatic"] .manga-card:not(.manga-card--missing):hover .title,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-card:hover .title { color: var(--wk-accent); }
+  [data-design="wenku"] body[data-layout="pragmatic"] .manga-card:not(.manga-card--missing):hover .wk-flat-chevron,
+  [data-design="wenku"] body[data-layout="pragmatic"] .series-card:hover .wk-flat-chevron {
+    color: var(--wk-accent);
+    opacity: 1;
+    transform: translateX(2px);
+  }
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-card:active,
+[data-design="wenku"] body[data-layout="pragmatic"] .series-card:active {
+  transform: scale(0.985);
+}
+
+/* 封面：72×98 精装书，左书脊高光 + 柔和落影 */
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-cover-wrap,
+[data-design="wenku"] body[data-layout="pragmatic"] .series-card .series-cover {
+  flex: 0 0 72px;
+  width: 72px;
+  height: 98px;
+  aspect-ratio: 30 / 41;
+  box-sizing: border-box;
+  border-radius: 5px 8px 8px 5px;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--wk-hairline);
+  background: var(--wk-raised);
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.42), -1px 4px 12px rgba(20, 18, 14, 0.16);
+  transform: none;
+}
+[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .manga-cover-wrap,
+[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .series-card .series-cover {
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.14), 0 6px 16px rgba(0, 0, 0, 0.42);
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-cover-wrap::after { content: none; }
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-cover-wrap .progress-indicator,
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-cover-wrap .wk-card-prog { display: none !important; }
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-cover-wrap img,
+[data-design="wenku"] body[data-layout="pragmatic"] .series-card .series-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 文字与细节：标题两行、作者 / 格式、编辑标签、阅读缎带 */
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-meta-wrapper {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  position: static;
+  background: none;
+  z-index: auto;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-meta-wrapper .title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
+  color: var(--wk-ink);
+  transition: color 0.22s ease;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-meta-wrapper .author {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--wk-surface-2);
+  border: 1px solid var(--wk-hairline);
+  color: var(--wk-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .manga-meta-wrapper .author .ico {
+  width: 11px;
+  height: 11px;
+  vertical-align: -1px;
+  color: var(--wk-code);
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .wk-flat-tags {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--wk-accent-soft);
+  color: var(--wk-accent);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .wk-flat-prog {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 1px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: var(--wk-accent-soft);
+  color: var(--wk-accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .wk-flat-prog-track {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 3px;
+  background: rgba(24, 22, 18, 0.14);
+  border-radius: 999px;
+  overflow: hidden;
+}
+[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .wk-flat-prog-track {
+  background: rgba(255, 255, 255, 0.16);
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .wk-flat-prog-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--wk-accent);
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .wk-flat-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  color: var(--wk-code);
+  opacity: 0.55;
+  transition: transform 0.22s ease, opacity 0.22s ease, color 0.22s ease;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .wk-flat-chevron svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+
+/* 推荐栏横滑卡不套用档案书卡版式：保持 30:41 封面 + 封面下标题 */
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .manga-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  transition: none;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .manga-card .manga-cover-wrap {
+  flex: none;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 30 / 41;
+  border: 1px solid var(--wk-line);
+  border-radius: 4px;
+  box-shadow: var(--wk-shadow-cover);
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .manga-meta-wrapper {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 2px 2px 0;
+  position: static;
+  background: none;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .manga-meta-wrapper .title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.38;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .manga-meta-wrapper .author {
+  width: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
+}
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .wk-flat-tags,
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .wk-flat-prog,
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell .wk-flat-chevron { display: none !important; }
+[data-design="wenku"] body[data-layout="pragmatic"] .rec-cell--today .manga-cover-wrap {
+  box-shadow: 0 0 0 2px var(--wk-accent), 0 10px 22px rgba(24, 22, 18, 0.14);
+}
+[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .rec-cell--today .manga-cover-wrap {
+  box-shadow: 0 0 0 2px var(--wk-accent), 0 10px 22px rgba(0, 0, 0, 0.42);
+}
+
+/* 15.5 档案 Folio 详情页（第 7 节升级） */
+[data-design="wenku"] .wk-detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+[data-design="wenku"] .wk-detail-code { display: none !important; }
+[data-design="wenku"] .detail-hero { background: transparent; box-shadow: none; padding: 0; align-items: flex-start; gap: 22px; }
+/* align-self:flex-start + height:auto 让 30/41 比例不被 flex stretch 拉长 */
+[data-design="wenku"] .detail-cover {
+  align-self: flex-start;
+  width: 170px;
+  height: auto;
+  aspect-ratio: 30 / 41;
+  border: 1px solid var(--wk-line);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px -6px rgba(24, 23, 20, 0.14);
+}
+@media (max-width: 767px) {
+  [data-design="wenku"] .detail-hero { gap: 14px; }
+  [data-design="wenku"] .detail-cover { width: 118px; }
+}
+@media (max-width: 375px) {
+  [data-design="wenku"] .detail-cover { width: 104px; }
+}
+/* 文库风用 .wk-meta-table 承载系列 / 格式 / 作者信息，不再显示 .detail-sub（Apple 风不受影响） */
+[data-design="wenku"] .detail-sub { display: none; }
+[data-design="wenku"] .wk-meta-table {
+  border-top: 1px solid var(--wk-line);
+  margin: 10px 0 12px;
+  font-family: var(--wk-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .wk-meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--wk-line);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .wk-meta-k {
+  flex: none;
+  width: 62px;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--wk-code);
+  text-transform: none;
+}
+[data-design="wenku"] .wk-meta-v { flex: 1 1 auto; min-width: 0; color: var(--wk-ink); word-break: break-word; }
+/* 详情标签 / 作者：无边框、无胶囊，仅以留白分隔 */
+[data-design="wenku"] .detail-tag,
+[data-design="wenku"] .detail-authors .author-chip {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  font-size: 13px;
+  color: var(--wk-muted);
+}
+/* 扁平纸面目录 */
+[data-design="wenku"] .volume-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  border-top: 1px solid var(--wk-line);
+}
+@media (min-width: 800px) {
+  [data-design="wenku"] .volume-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+}
+[data-design="wenku"] .volume-item {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--wk-line);
+  padding: 10px 6px;
+  gap: 10px;
+}
+[data-design="wenku"] .volume-item.active { background: var(--wk-accent-soft); box-shadow: inset 2px 0 0 var(--wk-accent); border-radius: 2px; }
+[data-design="wenku"] .wk-vol-no {
+  flex: none;
+  width: 24px;
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--wk-code);
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .volume-item.active .wk-vol-no { color: var(--wk-accent); }
+[data-design="wenku"] .volume-name { font-size: 14px; font-weight: 500; color: var(--wk-ink); }
+[data-design="wenku"] .volume-state,
+[data-design="wenku"] .volume-badge { font-variant-numeric: tabular-nums; }
+/* 评论输入：发丝线 */
+[data-design="wenku"] .comment-nick,
+[data-design="wenku"] .comment-text { background: var(--wk-surface); border: 1px solid var(--wk-line-strong); border-radius: 6px; }
+
+/* 15.6 档案排行（#page-ranking）与发丝线列表（#page-search / #page-profile） */
+[data-design="wenku"] .rank-tabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--wk-line);
+  box-shadow: none;
+  padding: 0;
+  margin-bottom: 6px;
+  border-radius: 0;
+}
+[data-design="wenku"] .rank-tab {
+  position: relative;
+  flex: none;
+  border: 0;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0;
+  padding: 8px 2px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wk-muted);
+}
+[data-design="wenku"] .rank-tab.active { color: var(--wk-ink); font-weight: 700; }
+[data-design="wenku"] .rank-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--wk-accent);
+}
+[data-design="wenku"] .ranking-list,
+[data-design="wenku"] .profile-list,
+[data-design="wenku"] .download-list { gap: 0; border-top: 1px solid var(--wk-line); }
+[data-design="wenku"] .rank-item,
+[data-design="wenku"] .profile-item,
+[data-design="wenku"] .download-item {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid var(--wk-line);
+  padding: 12px 2px;
+  gap: 14px;
+}
+[data-design="wenku"] .rank-num { font-family: var(--wk-font-sans); font-size: 14px; font-weight: 700; width: 32px; text-align: left; color: var(--wk-code); font-variant-numeric: tabular-nums; }
+[data-design="wenku"] .rank-num.top1 { color: var(--wk-accent); }
+[data-design="wenku"] .rank-num.top2,
+[data-design="wenku"] .rank-num.top3 { color: var(--wk-ink); }
+[data-design="wenku"] .rank-cover,
+[data-design="wenku"] .profile-cover { width: 42px; min-width: 42px; height: auto; aspect-ratio: 30 / 41; border-radius: 3px; }
+[data-design="wenku"] .search-input { border: 1px solid var(--wk-line-strong); border-radius: 10px; background: var(--wk-surface); box-shadow: none; }
+[data-design="wenku"] .recent-search-item {
+  background: transparent;
+  border: 1px solid var(--wk-line-strong);
+  border-radius: 3px;
+  font-size: 13px;
+  color: var(--wk-ink);
+}
+
+/* ==========================================================================
+   16. 子页面 / 模态 / 多选浮层 / 下载清单与实时进度（暖纸张统一语汇）
+   · #page-search / #page-online / #page-ranking / #page-profile / #page-author
+   · #jmModal / #queueModal / #dlModal / #selBar.sel-bar
+   · .queue-row 系列 / #page-profile .dl-active-* 实时下载卡
+   · 所有布局在 360 / 393 / 430 / 1280 宽度下均不产生横向溢出
+   ========================================================================== */
+
+/* 16.1 子页面画布：纸面、发丝分隔与安全区留白 */
+[data-design="wenku"] #page-search,
+[data-design="wenku"] #page-online,
+[data-design="wenku"] #page-ranking,
+[data-design="wenku"] #page-profile,
+[data-design="wenku"] #page-author {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  background: var(--wk-bg);
+  color: var(--wk-ink);
+}
+[data-design="wenku"] #page-search .page-content,
+[data-design="wenku"] #page-online .page-content,
+[data-design="wenku"] #page-ranking .page-content,
+[data-design="wenku"] #page-profile .page-content,
+[data-design="wenku"] #page-author .page-content,
+[data-design="wenku"] .page-content {
+  min-width: 0;
+  max-width: min(1280px, 100%);
+  box-sizing: border-box;
+}
+[data-design="wenku"] .search-bar,
+[data-design="wenku"] .search-actions,
+[data-design="wenku"] .manga-grid,
+[data-design="wenku"] .series-cards-grid,
+[data-design="wenku"] .library-grid,
+[data-design="wenku"] .recommend-strip,
+[data-design="wenku"] .rec-scroll-row,
+[data-design="wenku"] .rank-tabs,
+[data-design="wenku"] .ranking-list,
+[data-design="wenku"] .profile-list,
+[data-design="wenku"] .shelves-list {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+[data-design="wenku"] #page-search .wk-sec-row,
+[data-design="wenku"] #page-online .wk-sec-row,
+[data-design="wenku"] #page-ranking .wk-sec-row,
+[data-design="wenku"] #page-profile .wk-sec-row,
+[data-design="wenku"] #page-author .wk-sec-row { margin-top: 8px; }
+
+@media (max-width: 899px) {
+  [data-design="wenku"] #page-search .page-content,
+  [data-design="wenku"] #page-online .page-content,
+  [data-design="wenku"] #page-ranking .page-content,
+  [data-design="wenku"] #page-profile .page-content,
+  [data-design="wenku"] #page-author .page-content {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+
+/* 16.2 检索 / 在线书源 */
+[data-design="wenku"] #page-search .search-bar,
+[data-design="wenku"] #page-online .search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 14px;
+}
+[data-design="wenku"] #page-search .search-input,
+[data-design="wenku"] #page-online .search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+}
+[data-design="wenku"] #page-search .search-clear,
+[data-design="wenku"] #page-online .search-clear {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+}
+[data-design="wenku"] #page-search .search-actions,
+[data-design="wenku"] #page-online .search-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+[data-design="wenku"] #page-search .search-actions .action-btn,
+[data-design="wenku"] #page-online .search-actions .action-btn { flex: 0 1 auto; min-width: 0; }
+[data-design="wenku"] #page-online .source-select {
+  max-width: min(180px, 100%);
+  min-width: 0;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 10px;
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  font-size: 13px;
+}
+[data-design="wenku"] #page-search .recent-search-item { border-radius: 999px; }
+[data-design="wenku"] #page-search .search-initial,
+[data-design="wenku"] #page-online .search-initial { padding: 10px 2px; }
+
+/* 16.3 阅览榜 */
+[data-design="wenku"] #page-ranking .rank-tabs { margin-bottom: 4px; }
+[data-design="wenku"] #page-ranking .rank-item {
+  padding: 12px 6px;
+  border-radius: 0;
+  transition: background-color 0.18s var(--wk-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] #page-ranking .rank-item:hover { background: var(--wk-surface-2); }
+}
+[data-design="wenku"] #page-ranking .rank-num {
+  font-size: 13px;
+  font-weight: 700;
+  width: 30px;
+  color: var(--wk-code);
+}
+[data-design="wenku"] #page-ranking .rank-cover {
+  border-radius: 5px 8px 8px 5px;
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.42), 0 3px 9px rgba(24, 22, 18, 0.12);
+}
+[data-design="wenku"][data-theme="dark"] #page-ranking .rank-cover {
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.14), 0 4px 11px rgba(0, 0, 0, 0.38);
+}
+[data-design="wenku"] #page-ranking .rank-title { color: var(--wk-ink); font-size: 14px; font-weight: 600; }
+[data-design="wenku"] #page-ranking .rank-meta { color: var(--wk-muted); }
+
+/* 16.4 作者页 */
+[data-design="wenku"] #page-author .author-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--wk-line);
+}
+[data-design="wenku"] #page-author .author-back {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 999px;
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  box-shadow: 0 2px 8px rgba(24, 22, 18, 0.05);
+}
+[data-design="wenku"] #page-author .author-head-text { min-width: 0; }
+[data-design="wenku"] #page-author .author-head-name {
+  font-family: var(--wk-font-serif);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--wk-ink);
+  overflow-wrap: anywhere;
+}
+[data-design="wenku"] #page-author .author-head-count { margin-top: 3px; color: var(--wk-code); font-size: 12.5px; }
+
+/* 16.5 个人中心 */
+[data-design="wenku"] #page-profile .profile-list { border-top: 1px solid var(--wk-line); }
+[data-design="wenku"] #page-profile .profile-item {
+  padding: 12px 6px;
+  border-radius: 0;
+  transition: background-color 0.18s var(--wk-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-design="wenku"] #page-profile .profile-item:hover { background: var(--wk-surface-2); }
+}
+[data-design="wenku"] #page-profile .profile-cover {
+  border-radius: 5px 8px 8px 5px;
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.42), 0 3px 9px rgba(24, 22, 18, 0.12);
+}
+[data-design="wenku"][data-theme="dark"] #page-profile .profile-cover {
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.14), 0 4px 11px rgba(0, 0, 0, 0.38);
+}
+[data-design="wenku"] #page-profile .profile-info .title { color: var(--wk-ink); font-size: 14px; font-weight: 600; }
+[data-design="wenku"] #page-profile .profile-info .author,
+[data-design="wenku"] #page-profile .profile-info .meta { color: var(--wk-muted); }
+[data-design="wenku"] #page-profile .shelves-list { border-top: 1px solid var(--wk-line); }
+[data-design="wenku"] #page-profile .shelf-item { padding: 14px 6px; border-radius: 0; background: transparent; box-shadow: none; border-bottom: 1px solid var(--wk-line); }
+[data-design="wenku"] #page-profile .shelf-item.active { background: var(--wk-accent-soft); box-shadow: inset 2px 0 0 var(--wk-accent); }
+
+/* 16.6 模态：JM / 下载清单 / 单本下载 */
+[data-design="wenku"] #jmModal.modal-mask,
+[data-design="wenku"] #queueModal.modal-mask,
+[data-design="wenku"] #dlModal.modal-mask,
+[data-design="wenku"] #dlQueueModal.modal-mask {
+  background: rgba(28, 27, 24, 0.40);
+  backdrop-filter: blur(7px) saturate(115%);
+  -webkit-backdrop-filter: blur(7px) saturate(115%);
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+[data-design="wenku"][data-theme="dark"] #jmModal.modal-mask,
+[data-design="wenku"][data-theme="dark"] #queueModal.modal-mask,
+[data-design="wenku"][data-theme="dark"] #dlModal.modal-mask,
+[data-design="wenku"][data-theme="dark"] #dlQueueModal.modal-mask {
+  background: rgba(0, 0, 0, 0.58);
+}
+[data-design="wenku"] #jmModal .modal-box,
+[data-design="wenku"] #queueModal .modal-box,
+[data-design="wenku"] #dlModal .modal-box,
+[data-design="wenku"] #dlQueueModal .modal-box {
+  width: min(460px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(88vh, 780px);
+  max-height: min(88dvh, 780px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 20px 20px 16px;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 16px;
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  box-shadow: 0 24px 60px rgba(24, 22, 18, 0.22);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-design="wenku"][data-theme="dark"] #jmModal .modal-box,
+[data-design="wenku"][data-theme="dark"] #queueModal .modal-box,
+[data-design="wenku"][data-theme="dark"] #dlModal .modal-box,
+[data-design="wenku"][data-theme="dark"] #dlQueueModal .modal-box {
+  background: #1A1E26;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.52);
+}
+[data-design="wenku"] #jmModal .modal-title,
+[data-design="wenku"] #queueModal .modal-title,
+[data-design="wenku"] #dlModal .modal-title,
+[data-design="wenku"] #dlQueueModal .modal-title {
+  font-family: var(--wk-font-serif);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--wk-ink);
+}
+[data-design="wenku"] #jmModal .modal-sub,
+[data-design="wenku"] #queueModal .modal-sub,
+[data-design="wenku"] #dlModal .modal-sub,
+[data-design="wenku"] #dlQueueModal .modal-sub {
+  color: var(--wk-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+[data-design="wenku"] #jmModal .modal-actions,
+[data-design="wenku"] #queueModal .modal-actions,
+[data-design="wenku"] #dlModal .modal-actions,
+[data-design="wenku"] #dlQueueModal .modal-actions {
+  gap: 8px;
+  margin-top: 14px;
+}
+[data-design="wenku"] #jmModal .modal-btn,
+[data-design="wenku"] #queueModal .modal-btn,
+[data-design="wenku"] #dlModal .modal-btn,
+[data-design="wenku"] #dlQueueModal .modal-btn {
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 10px;
+  background: var(--wk-raised);
+  color: var(--wk-ink);
+  font-family: var(--wk-font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: none;
+}
+[data-design="wenku"] #jmModal .modal-btn.accent,
+[data-design="wenku"] #queueModal .modal-btn.accent,
+[data-design="wenku"] #dlModal .modal-btn.accent,
+[data-design="wenku"] #dlQueueModal .modal-btn.accent {
+  background: var(--wk-accent);
+  border-color: transparent;
+  color: var(--wk-on-accent);
+}
+[data-design="wenku"] #jmModal .modal-btn.ghost,
+[data-design="wenku"] #queueModal .modal-btn.ghost,
+[data-design="wenku"] #dlModal .modal-btn.ghost,
+[data-design="wenku"] #dlQueueModal .modal-btn.ghost {
+  background: transparent;
+  color: var(--wk-muted);
+}
+[data-design="wenku"] #jmModal .modal-input,
+[data-design="wenku"] #jmModal .modal-url {
+  height: 42px;
+  box-sizing: border-box;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 10px;
+  background: var(--wk-surface-2);
+  color: var(--wk-ink);
+}
+[data-design="wenku"] #jmModal .modal-set { border-top: 1px solid var(--wk-line); }
+[data-design="wenku"] #jmModal .jm-preview,
+[data-design="wenku"] #jmModal .jm-result { border-radius: 8px; background: var(--wk-surface-2); color: var(--wk-ink); }
+[data-design="wenku"] #jmModal .jm-result.ok { background: rgba(63, 143, 90, 0.12); color: var(--wk-ok); }
+[data-design="wenku"] #jmModal .jm-result.err { background: rgba(194, 65, 58, 0.10); color: var(--wk-danger); }
+/* 下载进度条：把 JS 内联的粉色 / 白色玻璃改为暖色油墨 */
+[data-design="wenku"] #dlModal .modal-box > div[style*="border-radius:6px"],
+[data-design="wenku"] #dlQueueModal .modal-box > div[style*="border-radius:6px"] {
+  background: var(--wk-raised) !important;
+  box-shadow: inset 0 1px 2px rgba(24, 22, 18, 0.10);
+}
+[data-design="wenku"] #dlModal #dlBar,
+[data-design="wenku"] #dlQueueModal #dlqBar {
+  background: var(--wk-accent) !important;
+  box-shadow: 0 0 10px var(--wk-accent-soft);
+}
+[data-design="wenku"] #dlModal #dlInfo,
+[data-design="wenku"] #dlQueueModal #dlqInfo { color: var(--wk-muted) !important; font-size: 12px; }
+
+/* 16.7 多选浮层：暖档案悬浮条，移动端浮于底部 dock 之上 */
+[data-design="wenku"] #selBar.sel-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 24px;
+  z-index: 950;
+  width: min(560px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 16px;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 999px;
+  background: var(--wk-glass);
+  color: var(--wk-ink);
+  box-shadow: 0 10px 30px rgba(24, 22, 18, 0.14);
+  backdrop-filter: blur(18px) saturate(122%);
+  -webkit-backdrop-filter: blur(18px) saturate(122%);
+}
+[data-design="wenku"][data-theme="dark"] #selBar.sel-bar {
+  background: rgba(36, 36, 36, 0.92);
+  border-color: rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.46);
+}
+@media (max-width: 899px) {
+  [data-design="wenku"] #selBar.sel-bar {
+    bottom: calc(92px + env(safe-area-inset-bottom));
+  }
+}
+[data-design="wenku"] #selBar .sel-bar-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--wk-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] #selBar .sel-bar-label b { color: var(--wk-ink); font-weight: 700; }
+[data-design="wenku"] #selBar .sel-bar-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 999px;
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  font-family: var(--wk-font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+[data-design="wenku"] #selBar .sel-bar-btn .ico { width: 14px; height: 14px; }
+[data-design="wenku"] #selBar .sel-bar-btn.accent {
+  background: var(--wk-accent);
+  border-color: transparent;
+  color: var(--wk-on-accent);
+}
+@media (max-width: 430px) {
+  [data-design="wenku"] #selBar.sel-bar { gap: 6px; padding: 7px 8px 7px 13px; }
+  [data-design="wenku"] #selBar .sel-bar-btn { height: 34px; min-height: 34px; padding: 0 9px; font-size: 12px; }
+}
+
+/* 16.8 下载清单队列行 */
+[data-design="wenku"] .queue-row,
+[data-design="wenku"] #queueBody > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--wk-hairline) !important;
+  border-radius: 12px;
+  background: var(--wk-surface-2) !important;
+  color: var(--wk-ink);
+  box-shadow: none !important;
+}
+[data-design="wenku"] #queueBody > .log-empty {
+  display: block;
+  padding: 12px 4px;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--wk-muted);
+  text-align: center;
+}
+[data-design="wenku"] .queue-thumb,
+[data-design="wenku"] #queueBody > div > img,
+[data-design="wenku"] #queueBody > div > div[style*="width:38px"] {
+  flex: 0 0 42px;
+  width: 42px !important;
+  height: 56px !important;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 4px 6px 6px 4px;
+  overflow: hidden;
+  object-fit: cover;
+  background: var(--wk-raised);
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.42), 0 2px 6px rgba(24, 22, 18, 0.10);
+}
+[data-design="wenku"][data-theme="dark"] .queue-thumb,
+[data-design="wenku"][data-theme="dark"] #queueBody > div > img,
+[data-design="wenku"][data-theme="dark"] #queueBody > div > div[style*="width:38px"] {
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.14), 0 3px 8px rgba(0, 0, 0, 0.32);
+}
+[data-design="wenku"] .queue-info,
+[data-design="wenku"] #queueBody > div > div[style*="flex:1"] { flex: 1 1 auto; min-width: 0; }
+[data-design="wenku"] .queue-title,
+[data-design="wenku"] #queueBody > div > div[style*="flex:1"] > div:first-child {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--wk-ink) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] .queue-meta,
+[data-design="wenku"] #queueBody > div > div[style*="flex:1"] > div:nth-child(2) {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--wk-muted) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] .queue-rm-btn,
+[data-design="wenku"] #queueBody > div > button {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(194, 65, 58, 0.20) !important;
+  border-radius: 8px;
+  background: rgba(194, 65, 58, 0.10) !important;
+  color: var(--wk-danger) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.18s var(--wk-ease), transform 0.14s var(--wk-ease);
+}
+[data-design="wenku"] .queue-rm-btn:active,
+[data-design="wenku"] #queueBody > div > button:active { transform: scale(0.94); }
+
+/* 16.9 实时下载监控卡（#page-profile） */
+[data-design="wenku"] .dl-active-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+[data-design="wenku"] .dl-active-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px 15px;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 14px;
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  box-shadow: 0 2px 10px rgba(24, 22, 18, 0.045);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-design="wenku"][data-theme="dark"] .dl-active-card {
+  background: #1A1E26;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+[data-design="wenku"] .dl-active-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+[data-design="wenku"] .dl-active-title {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--wk-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-design="wenku"] .dl-active-src { margin-top: 2px; font-size: 11.5px; color: var(--wk-muted); }
+[data-design="wenku"] .dl-status-pill {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid var(--wk-hairline);
+  border-radius: 999px;
+  background: var(--wk-surface-2);
+  color: var(--wk-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+[data-design="wenku"] .dl-status-pill.is-running {
+  background: var(--wk-accent);
+  border-color: transparent;
+  color: var(--wk-on-accent);
+  box-shadow: 0 4px 12px var(--wk-accent-soft);
+  animation: wkDlPulse 1.8s ease-in-out infinite;
+}
+[data-design="wenku"] .dl-status-pill.is-queued {
+  background: var(--wk-raised);
+  color: var(--wk-muted);
+}
+@keyframes wkDlPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.12); }
+}
+[data-design="wenku"] .dl-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--wk-raised);
+  box-shadow: inset 0 1px 2px rgba(24, 22, 18, 0.10);
+}
+[data-design="wenku"] .dl-prog-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--wk-accent);
+  box-shadow: 0 0 10px var(--wk-accent-soft);
+  transition: width 0.4s var(--wk-ease);
+}
+[data-design="wenku"] .dl-active-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--wk-muted);
+  font-variant-numeric: tabular-nums;
+}
+[data-design="wenku"] .dl-cancel-btn {
+  flex: 0 0 auto;
+  padding: 5px 11px;
+  border: 1px solid rgba(194, 65, 58, 0.20);
+  border-radius: 999px;
+  background: rgba(194, 65, 58, 0.10);
+  color: var(--wk-danger);
+  font-family: var(--wk-font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s var(--wk-ease), transform 0.14s var(--wk-ease);
+}
+[data-design="wenku"] .dl-cancel-btn:active { transform: scale(0.95); }
+
+/* 16.10 窄屏防溢出微调（360 / 393 / 430） */
+@media (max-width: 767px) {
+  [data-design="wenku"] #page-search .search-actions .action-btn,
+  [data-design="wenku"] #page-online .search-actions .action-btn { flex: 1 1 calc(50% - 4px); }
+  [data-design="wenku"] #jmModal .modal-actions,
+  [data-design="wenku"] #queueModal .modal-actions,
+  [data-design="wenku"] #dlModal .modal-actions,
+  [data-design="wenku"] #dlQueueModal .modal-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  [data-design="wenku"] #jmModal .modal-actions .modal-btn,
+  [data-design="wenku"] #queueModal .modal-actions .modal-btn,
+  [data-design="wenku"] #dlModal .modal-actions .modal-btn,
+  [data-design="wenku"] #dlQueueModal .modal-actions .modal-btn { width: 100%; }
+  [data-design="wenku"] #jmModal .modal-actions .modal-btn:only-child,
+  [data-design="wenku"] #queueModal .modal-actions .modal-btn:only-child,
+  [data-design="wenku"] #dlModal .modal-actions .modal-btn:only-child,
+  [data-design="wenku"] #dlQueueModal .modal-actions .modal-btn:only-child { grid-column: 1 / -1; }
+}
+
+/* 16.11 移动端 Safari 安全区：刊头 / 详情页 */
+@media (max-width: 767px) {
+  [data-design="wenku"] .header-container {
+    padding: max(10px, env(safe-area-inset-top)) 12px 10px;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+  [data-design="wenku"] .detail-page,
+  [data-design="wenku"].detail-page,
+  html[data-design="wenku"] .detail-page {
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(92px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 520px) {
+  [data-design="wenku"] .header-actions { gap: 3px; flex: 0 0 auto; min-width: 0; }
+  [data-design="wenku"] .header-actions .icon-btn,
+  [data-design="wenku"] .design-switch-btn { width: 34px; height: 34px; min-width: 34px; }
+  [data-design="wenku"] .header-actions .user-avatar { width: 28px; height: 28px; min-width: 28px; }
+}
+@media (max-width: 380px) {
+  [data-design="wenku"] .header-container { padding-left: 10px; padding-right: 10px; gap: 4px; }
+  [data-design="wenku"] .header-container h1,
+  [data-design="wenku"] .wk-masthead #pageTitle { font-size: 18.5px; }
+  [data-design="wenku"] .header-actions { gap: 2px; }
+  [data-design="wenku"] .header-actions .icon-btn,
+  [data-design="wenku"] .design-switch-btn { width: 30px; height: 30px; min-width: 30px; }
+  [data-design="wenku"] .header-actions .icon-btn svg,
+  [data-design="wenku"] .ico-hd { width: 17px; height: 17px; }
+  [data-design="wenku"] .header-actions .user-avatar { width: 26px; height: 26px; min-width: 26px; font-size: 11.5px; }
+  [data-design="wenku"] .wk-seg-btn { padding: 0 8px; font-size: 12.5px; }
+}
+
+
+/* ==========================================================================
+   V6.1 Wenku Readability & Efficiency Fixes:
+   - Crisp dark ink on spatial book titles (never white-on-paper)
+   - High-specificity row layout & 64x88 cover in pragmatic (fixes 640px vertical bug)
+   - Fast scannable grid density on Desktop & iPhone 16 Pro
+   ========================================================================== */
+
+html[data-design="wenku"] body[data-layout="spatial"] .manga-grid,
+html[data-design="wenku"] body[data-layout="spatial"] .series-cards-grid,
+html[data-design="wenku"] body[data-layout="spatial"] .library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 20px 14px;
+}
+@media (max-width: 640px) {
+  html[data-design="wenku"] body[data-layout="spatial"] .manga-grid,
+  html[data-design="wenku"] body[data-layout="spatial"] .series-cards-grid,
+  html[data-design="wenku"] body[data-layout="spatial"] .library-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px 10px;
+  }
+}
+@media (max-width: 375px) {
+  html[data-design="wenku"] body[data-layout="spatial"] .manga-grid,
+  html[data-design="wenku"] body[data-layout="spatial"] .series-cards-grid,
+  html[data-design="wenku"] body[data-layout="spatial"] .library-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 10px;
+  }
+}
+html[data-design="wenku"] body[data-layout="spatial"] .manga-meta-wrapper {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 2px 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-design="wenku"] body[data-layout="spatial"] .manga-meta-wrapper .title {
+  color: var(--wk-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.36;
+  text-shadow: none;
+}
+html[data-design="wenku"] body[data-layout="spatial"] .manga-meta-wrapper .author {
+  color: var(--wk-muted);
+  font-size: 11.5px;
+  text-shadow: none;
+}
+
+/* Pragmatic compact scannable horizontal archival cards (higher specificity than L664/679) */
+html[data-design="wenku"] body[data-layout="pragmatic"] .manga-card,
+html[data-design="wenku"] body[data-layout="pragmatic"] .series-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  min-height: 102px;
+  padding: 10px 12px;
+  margin: 0;
+  border-radius: 12px;
+  background: var(--wk-surface);
+  border: 1px solid var(--wk-hairline);
+  box-shadow: 0 2px 10px rgba(24, 22, 18, 0.045);
+  overflow: hidden;
+}
+html[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .manga-card,
+html[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .series-card {
+  background: #1A1E26;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+html[data-design="wenku"] body[data-layout="pragmatic"] .manga-card .manga-cover-wrap,
+html[data-design="wenku"] body[data-layout="pragmatic"] .series-card .series-cover {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 88px;
+  aspect-ratio: 30 / 41;
+  border-radius: 5px 7px 7px 5px;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--wk-hairline);
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.42), -1px 3px 10px rgba(20, 18, 14, 0.15);
+}
+html[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .manga-card .manga-cover-wrap,
+html[data-design="wenku"][data-theme="dark"] body[data-layout="pragmatic"] .series-card .series-cover {
+  box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.14), 0 4px 12px rgba(0, 0, 0, 0.40);
+}
+html[data-design="wenku"] body[data-layout="pragmatic"] .manga-card .manga-meta-wrapper,
+html[data-design="wenku"] body[data-layout="pragmatic"] .series-card .manga-meta-wrapper {
+  position: static;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  text-align: left;
+}
+html[data-design="wenku"] body[data-layout="pragmatic"] .manga-card .manga-meta-wrapper .title,
+html[data-design="wenku"] body[data-layout="pragmatic"] .series-card .manga-meta-wrapper .title {
+  color: var(--wk-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.32;
+  text-shadow: none;
+}
+html[data-design="wenku"] body[data-layout="pragmatic"] .manga-card .manga-meta-wrapper .author,
+html[data-design="wenku"] body[data-layout="pragmatic"] .series-card .manga-meta-wrapper .author {
+  color: var(--wk-muted);
+  font-size: 12px;
+  text-shadow: none;
+}
+html[data-design="wenku"] body[data-layout="pragmatic"] .manga-card .wk-flat-chevron,
+html[data-design="wenku"] body[data-layout="pragmatic"] .series-card .wk-flat-chevron {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  color: var(--wk-muted);
+}
+
+/* === V6.3 Catalog Pagination (Wenku Editorial) === */
+html[data-design="wenku"] .lib-top-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--wk-surface-2);
+  border: 1px solid var(--wk-line-strong);
+}
+html[data-design="wenku"] .lib-top-btn,
+html[data-design="wenku"] .lib-top-ind {
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--wk-ink);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+html[data-design="wenku"] .lib-top-btn {
+  width: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+html[data-design="wenku"] .lib-top-ind {
+  padding: 0 9px;
+  font-weight: 600;
+  color: var(--wk-muted);
+}
+html[data-design="wenku"] .lib-top-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+html[data-design="wenku"] .lib-top-btn:not(:disabled):hover,
+html[data-design="wenku"] .lib-top-ind:hover {
+  background: var(--wk-raised);
+  color: var(--wk-ink);
+}
+html[data-design="wenku"] .lib-top-input {
+  width: 50px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--wk-accent);
+  background: var(--wk-surface);
+  color: var(--wk-ink);
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+html[data-design="wenku"] .lib-pager {
+  margin: 24px 0 92px;
+  padding: 16px 14px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  background: var(--wk-surface);
+  border: 1px solid var(--wk-line-strong);
+  box-shadow: var(--wk-shadow-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-design="wenku"] .lib-pager-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--wk-line-strong);
+  background: var(--wk-bg);
+  color: var(--wk-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+html[data-design="wenku"] .lib-pager-btn:not(:disabled):hover {
+  background: var(--wk-surface-2);
+  border-color: var(--wk-ink);
+}
+html[data-design="wenku"] .lib-pager-btn.active {
+  background: var(--wk-ink);
+  color: var(--wk-bg);
+  border-color: var(--wk-ink);
+  font-weight: 600;
+}
+html[data-design="wenku"] .lib-pager-btn.active:hover {
+  background: var(--wk-ink);
+  color: var(--wk-bg);
+}
+html[data-design="wenku"] .lib-pager-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+html[data-design="wenku"] .lib-pager-ellipsis {
+  color: var(--wk-muted);
+}
+html[data-design="wenku"] .lib-pager-meta {
+  color: var(--wk-muted);
+}
+html[data-design="wenku"] .lib-pager-input {
+  width: 54px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--wk-line-strong);
+  background: var(--wk-bg);
+  color: var(--wk-ink);
+  text-align: center;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-design="wenku"] .lib-pager-go {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--wk-line-strong);
+  background: var(--wk-surface-2);
+  color: var(--wk-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  html[data-design="wenku"] .lib-pager {
+    padding: 14px 8px;
+  }
+  html[data-design="wenku"] .lib-pager-btn {
+    min-width: 31px;
+    height: 31px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  html[data-design="wenku"] .lib-pager-input,
+  html[data-design="wenku"] .lib-top-input {
+    font-size: 16px;
+  }
+}
+
+/* === V6.5 Wenku Editorial Return & Paper Motion === */
+[data-design="wenku"] #page-detail.page.page-no-anim,
+[data-design="wenku"] #page-author.page.page-no-anim,
+[data-design="wenku"] #page-detail.page.page-settled-back,
+[data-design="wenku"] #page-author.page.page-settled-back,
+[data-design="wenku"] .page.page-no-anim,
+[data-design="wenku"] .page.page-no-anim:not(.detail-entering) *,
+[data-design="wenku"] .page.page-settled-back,
+[data-design="wenku"] .page.page-settled-back:not(.detail-entering) *,
+[data-design="wenku"] .page.page-restoring,
+[data-design="wenku"] .page.page-restoring *,
+[data-design="wenku"] .page.page-swipe-under,
+[data-design="wenku"] .page.page-swipe-under * {
+  animation: none !important;
+}
+[data-design="wenku"] .page.page-anim-transparent {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+[data-design="wenku"] .page.page-anim-opaque {
+  background: var(--wk-bg, #FAF9F7);
+  box-shadow: -12px 0 32px rgba(24, 23, 20, 0.14);
+}
+[data-design="wenku"][data-theme="dark"] .page.page-anim-opaque {
+  background: var(--wk-bg, #121211);
+  box-shadow: -14px 0 36px rgba(0, 0, 0, 0.50);
+}

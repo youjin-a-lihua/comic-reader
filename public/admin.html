@@ -2,270 +2,1268 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" id="metaThemeColor" content="#F6F4EE">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="漫画阅读器">
 <title>管理后台 — 漫画阅读器</title>
-<link rel="stylesheet" href="/css/fnos-theme.css">
+<script>
+/* Pre-paint mount for design / theme / palette. Runs before any CSS paints. */
+(function () {
+  var html = document.documentElement;
+  var design = 'wenku';
+  var theme = 'light';
+  var palette = 'sea';
+  var palettes = ['sea', 'pine', 'iris', 'carmine', 'wheat', 'graphite'];
+  try {
+    if (localStorage.getItem('fn_comic_design') === 'apple') design = 'apple';
+    var saved = localStorage.getItem('fn_comic_theme');
+    var hadTheme = (saved === 'light' || saved === 'dark');
+    theme = hadTheme ? saved : (design === 'wenku' ? 'light' : 'dark');
+    if (!hadTheme) localStorage.setItem('fn_comic_theme', theme);
+    var savedPalette = localStorage.getItem('fn_wk_palette');
+    if (palettes.indexOf(savedPalette) >= 0) palette = savedPalette;
+  } catch (e) {
+    theme = (design === 'wenku') ? 'light' : 'dark';
+  }
+  html.dataset.design = design;
+  html.dataset.theme = theme;
+  html.dataset.wkPalette = palette;
+  var meta = document.getElementById('metaThemeColor');
+  if (meta) {
+    meta.setAttribute('content', design === 'apple'
+      ? (theme === 'dark' ? '#0A0A0F' : '#EDF2FB')
+      : (theme === 'dark' ? '#121211' : '#F6F4EE'));
+  }
+})();
+</script>
 <style>
-body { background: radial-gradient(125% 125% at 50% 0%, #16161f 0%, #0b0b11 45%, #050507 100%); min-height: 100vh; }
-.admin-container { max-width: 660px; margin: 0 auto; padding: 32px 20px 64px; }
-.admin-card {
-  background: var(--glass-panel, rgba(20,20,22,0.75));
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 20px; padding: 24px; margin-bottom: 16px;
-  backdrop-filter: blur(40px) saturate(180%);
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
-}
-.admin-card h2 { font-size: 16px; font-weight: 600; margin: 0 0 16px; color: var(--text-main, #fff); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.admin-card h3 { font-size: 14px; color: var(--text-sub, rgba(255,255,255,0.6)); margin: 16px 0 12px; }
-.card-sub { font-size: 11.5px; font-weight: 400; color: var(--text-sub, rgba(255,255,255,0.5)); }
-.form-row { display: flex; gap: 10px; margin-bottom: 10px; }
-.form-row input, .form-row select {
-  flex: 1; height: 40px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 11px; padding: 0 12px; font-size: 13.5px; color: var(--text-main, #fff);
-  font-family: var(--font); outline: none; transition: border-color 0.2s;
-}
-.form-row input:focus, .form-row select:focus { border-color: rgba(10,132,255,0.55); }
-.btn { padding: 9px 18px; border-radius: 11px; border: none; cursor: pointer; font-size: 13.5px; font-weight: 500; font-family: var(--font); white-space: nowrap; transition: transform 0.15s var(--spring), background 0.2s; }
-.btn:active { transform: scale(0.97); }
-.btn-primary { background: var(--accent, #0A84FF); color: #fff; }
-.btn-danger { background: rgba(255,69,58,0.12); color: #ff453a; }
-.btn-ghost { background: rgba(255,255,255,0.07); color: var(--text-main, #fff); }
-.btn-back { background: transparent; color: var(--text-sub, rgba(255,255,255,0.6)); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; margin-bottom: 20px; }
-.btn-back:hover { color: var(--text-main, #fff); }
-.user-list, .lib-list { list-style: none; padding: 0; margin: 0; }
-.user-list li, .lib-list li {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-  padding: 11px 14px; margin-bottom: 6px; border-radius: 12px;
-  background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05);
-}
-.user-info { display: flex; align-items: center; gap: 8px; }
-.role-badge { font-size: 10px; padding: 2px 8px; border-radius: 5px; }
-.role-admin { background: rgba(10,132,255,0.16); color: #4da3ff; }
-.role-user { background: rgba(255,255,255,0.06); color: var(--text-sub, rgba(255,255,255,0.6)); }
-.user-actions { display: flex; gap: 6px; }
-.user-actions button { padding: 4px 11px; font-size: 11.5px; }
-.lib-path { font-size: 12px; color: var(--text-sub, rgba(255,255,255,0.6)); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.msg { font-size: 12.5px; padding: 6px 0; min-height: 18px; }
-.msg-error { color: #ff453a; }
-.msg-ok { color: #30d158; }
+/* ===================== Design tokens ===================== */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
-.log-toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.log-toolbar select {
-  flex: 1; min-width: 108px; height: 36px; background: rgba(255,255,255,0.05);
-  border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 0 10px;
-  font-size: 13px; color: var(--text-main, #fff); font-family: var(--font); outline: none;
+  --canvas: #F6F4EE;
+  --surface: #FAF8F4;
+  --surface-2: #EFEBE2;
+  --card-bg: rgba(250, 248, 244, 0.94);
+  --row-bg: rgba(28, 26, 22, 0.035);
+  --input-bg: rgba(255, 255, 255, 0.72);
+  --bar-bg: rgba(246, 244, 238, 0.86);
+
+  --ink: #1C1A16;
+  --ink-sub: #6B6558;
+  --ink-faint: #9A9486;
+  --line: rgba(28, 26, 22, 0.10);
+  --line-strong: rgba(28, 26, 22, 0.18);
+
+  --accent: #2B6CB0;
+  --accent-soft: rgba(43, 108, 176, 0.14);
+  --danger: #C0392B;
+  --switch-off: rgba(120, 116, 105, 0.32);
+
+  --shadow: 0 1px 2px rgba(28, 26, 22, 0.05), 0 14px 32px rgba(28, 26, 22, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --glass-blur: blur(20px) saturate(160%);
+  --r-lg: 20px;
+  --r-md: 14px;
+  --r-sm: 10px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
-.log-list { max-height: 420px; overflow-y: auto; }
-.log-empty { font-size: 12.5px; color: var(--text-sub, rgba(255,255,255,0.5)); text-align: center; padding: 20px 0; }
-.log-item { display: flex; align-items: flex-start; gap: 10px; padding: 9px 12px; border-radius: 10px; margin-bottom: 4px; background: rgba(255,255,255,0.025); font-size: 12.5px; line-height: 1.5; }
-.log-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; background: #30d158; }
-.log-dot.fail { background: #ff453a; }
-.log-dot.partial { background: #ffd60a; }
-.log-dot.blocked { background: #ff9f0a; }
+
+/* Wenku light (archival paper) */
+html[data-design="wenku"][data-theme="light"] {
+  --canvas: #F6F4EE;
+  --surface: #FAF8F4;
+  --surface-2: #EFEBE2;
+  --ink: #1C1A16;
+  --ink-sub: #6B6558;
+  --ink-faint: #9A9486;
+}
+html[data-design="wenku"][data-theme="light"] body {
+  background: linear-gradient(180deg, #F6F4EE 0%, #F1EEE5 100%);
+  background-attachment: fixed;
+}
+
+/* Wenku dark slate */
+html[data-design="wenku"][data-theme="dark"] {
+  --canvas: #121211;
+  --surface: #1B1B19;
+  --surface-2: #242421;
+  --card-bg: rgba(27, 27, 25, 0.92);
+  --row-bg: rgba(242, 240, 235, 0.045);
+  --input-bg: rgba(242, 240, 235, 0.06);
+  --bar-bg: rgba(18, 18, 17, 0.86);
+  --ink: #F2F0EB;
+  --ink-sub: #ABA59A;
+  --ink-faint: #777168;
+  --line: rgba(242, 240, 235, 0.10);
+  --line-strong: rgba(242, 240, 235, 0.18);
+  --danger: #FF6B5E;
+  --switch-off: rgba(242, 240, 235, 0.20);
+  --shadow: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+html[data-design="wenku"][data-theme="dark"] body {
+  background: linear-gradient(180deg, #151514 0%, #121211 60%, #0E0E0D 100%);
+  background-attachment: fixed;
+}
+
+/* Wenku Monet palettes */
+html[data-design="wenku"][data-wk-palette="sea"]      { --accent: #2B6CB0; --accent-soft: rgba(43, 108, 176, 0.14); }
+html[data-design="wenku"][data-wk-palette="pine"]     { --accent: #1F6F54; --accent-soft: rgba(31, 111, 84, 0.14); }
+html[data-design="wenku"][data-wk-palette="iris"]     { --accent: #67588C; --accent-soft: rgba(103, 88, 140, 0.15); }
+html[data-design="wenku"][data-wk-palette="carmine"]  { --accent: #944A54; --accent-soft: rgba(148, 74, 84, 0.14); }
+html[data-design="wenku"][data-wk-palette="wheat"]    { --accent: #85621E; --accent-soft: rgba(133, 98, 30, 0.15); }
+html[data-design="wenku"][data-wk-palette="graphite"] { --accent: #3B5978; --accent-soft: rgba(59, 89, 120, 0.15); }
+
+/* Wenku dark keeps the same hue family, lifted for legibility on slate */
+html[data-design="wenku"][data-theme="dark"][data-wk-palette="sea"]      { --accent: #6BA5E7; --accent-soft: rgba(107, 165, 231, 0.16); }
+html[data-design="wenku"][data-theme="dark"][data-wk-palette="pine"]     { --accent: #58B994; --accent-soft: rgba(88, 185, 148, 0.16); }
+html[data-design="wenku"][data-theme="dark"][data-wk-palette="iris"]     { --accent: #AA9BDF; --accent-soft: rgba(170, 155, 223, 0.16); }
+html[data-design="wenku"][data-theme="dark"][data-wk-palette="carmine"]  { --accent: #DE9099; --accent-soft: rgba(222, 144, 153, 0.16); }
+html[data-design="wenku"][data-theme="dark"][data-wk-palette="wheat"]    { --accent: #D9B45F; --accent-soft: rgba(217, 180, 95, 0.16); }
+html[data-design="wenku"][data-theme="dark"][data-wk-palette="graphite"] { --accent: #93ABC7; --accent-soft: rgba(147, 171, 199, 0.16); }
+
+/* Apple light liquid glass */
+html[data-design="apple"][data-theme="light"] {
+  --canvas: #EDF2FB;
+  --surface: rgba(255, 255, 255, 0.55);
+  --surface-2: rgba(17, 24, 39, 0.05);
+  --card-bg: rgba(255,255,255,0.68);
+  --row-bg: rgba(255, 255, 255, 0.52);
+  --input-bg: rgba(255, 255, 255, 0.82);
+  --bar-bg: rgba(237, 242, 251, 0.74);
+  --ink: #111827;
+  --ink-sub: #4B5563;
+  --ink-faint: #6B7280;
+  --line: rgba(17, 24, 39, 0.08);
+  --line-strong: rgba(17, 24, 39, 0.16);
+  --accent: #007AFF;
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --danger: #FF3B30;
+  --switch-off: rgba(120, 120, 128, 0.24);
+  --shadow: 0 18px 44px rgba(23, 52, 94, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+html[data-design="apple"][data-theme="light"] body {
+  background:
+    radial-gradient(110% 80% at 12% -4%, rgba(0, 122, 255, 0.12) 0%, rgba(0, 122, 255, 0) 58%),
+    radial-gradient(100% 70% at 100% 0%, rgba(94, 92, 230, 0.10) 0%, rgba(94, 92, 230, 0) 52%),
+    linear-gradient(180deg, #F3F7FE 0%, #EDF2FB 60%, #E7EDF8 100%);
+  background-attachment: fixed;
+}
+
+/* Apple dark liquid glass */
+html[data-design="apple"][data-theme="dark"] {
+  --canvas: #0A0A0F;
+  --surface: rgba(255, 255, 255, 0.06);
+  --surface-2: rgba(255, 255, 255, 0.075);
+  --card-bg: rgba(28, 28, 32, 0.50);
+  --row-bg: rgba(255, 255, 255, 0.045);
+  --input-bg: rgba(255, 255, 255, 0.075);
+  --bar-bg: rgba(10, 10, 15, 0.62);
+  --ink: #F5F5F7;
+  --ink-sub: rgba(235, 235, 245, 0.64);
+  --ink-faint: rgba(235, 235, 245, 0.36);
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --accent: #0A84FF;
+  --accent-2: #5AC8FA;
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --danger: #FF453A;
+  --switch-off: rgba(235, 235, 245, 0.20);
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+html[data-design="apple"][data-theme="dark"] body {
+  background:
+    radial-gradient(120% 90% at 18% -10%, rgba(88, 86, 214, 0.26) 0%, rgba(88, 86, 214, 0) 56%),
+    radial-gradient(120% 90% at 100% 0%, rgba(10, 132, 255, 0.20) 0%, rgba(10, 132, 255, 0) 50%),
+    linear-gradient(180deg, #0B0B12 0%, #060609 55%, #030304 100%);
+  background-attachment: fixed;
+}
+
+/* Apple liquid glass material: deep refraction + luminous specular rim */
+html[data-design="apple"] .admin-card,
+html[data-design="apple"] .topbar {
+  backdrop-filter: blur(32px) saturate(200%);
+  -webkit-backdrop-filter: blur(32px) saturate(200%);
+}
+html[data-design="apple"] .admin-card::before,
+html[data-design="apple"] .topbar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10%;
+  right: 10%;
+  height: 1px;
+  border-radius: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.34), transparent);
+}
+html[data-design="apple"][data-theme="light"] .admin-card::before,
+html[data-design="apple"][data-theme="light"] .topbar::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.98), transparent);
+}
+
+/* ===================== Base ===================== */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  padding-bottom: calc(34px + var(--safe-bottom));
+}
+
+/* ===================== Sticky top bar ===================== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  padding-top: calc(8px + env(safe-area-inset-top));
+  padding-bottom: 8px;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+}
+.topbar-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 16px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 0 10px;
+  margin-left: -10px;
+  border-radius: var(--r-sm);
+  color: var(--ink-sub);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 0.2s, background 0.2s;
+}
+.btn-back:hover { color: var(--ink); background: var(--row-bg); }
+.topbar h1 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.theme-toggle {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--row-bg);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.16s var(--spring), background 0.2s;
+}
+.theme-toggle:active { transform: scale(0.92); }
+.theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.theme-toggle svg { width: 19px; height: 19px; display: block; }
+.theme-toggle .ico-moon { display: none; }
+html[data-theme="dark"] .theme-toggle .ico-sun { display: none; }
+html[data-theme="dark"] .theme-toggle .ico-moon { display: block; }
+
+/* ===================== Layout ===================== */
+.admin-container {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 16px 16px 0;
+}
+.admin-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.admin-card {
+  position: relative;
+  min-width: 0;
+  background: var(--card-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: 20px;
+  box-shadow: var(--shadow);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+html[data-design="wenku"] .admin-card { border-top: 1px solid var(--line-strong); }
+
+.admin-card h2 {
+  margin: 0 0 16px;
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  line-height: 1.4;
+}
+.admin-card h2::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.card-sub {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ink-faint);
+  letter-spacing: 0;
+}
+.admin-card h3 {
+  margin: 18px 0 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-sub);
+}
+.settings-block + .settings-block {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.settings-block h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.settings-block .card-note { margin-bottom: 12px; }
+.settings-block .switch-row { margin-bottom: 10px; }
+.card-note {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-sub);
+}
+.card-note code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.card-note b { color: var(--ink); font-weight: 600; }
+
+/* ===================== Form controls ===================== */
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+  align-items: center;
+}
+.form-row input,
+.form-row select {
+  flex: 1 1 150px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--input-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+  transition: border-color 0.2s var(--ease-out), box-shadow 0.2s var(--ease-out);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.form-row select {
+  padding-right: 30px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 16px) 19px, calc(100% - 11px) 19px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.form-row input::placeholder { color: var(--ink-faint); }
+.form-row input:focus,
+.form-row select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.form-row .btn { flex: 0 0 auto; }
+
+.btn {
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: var(--font);
+  color: var(--ink);
+  background: transparent;
+  white-space: nowrap;
+  transition: transform 0.16s var(--spring), background 0.2s, opacity 0.2s, box-shadow 0.2s;
+}
+.btn:active { transform: scale(0.97); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn-primary {
+  background: var(--accent);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px var(--accent-soft);
+}
+.btn-danger {
+  background: rgba(255, 69, 58, 0.12);
+  border-color: rgba(255, 69, 58, 0.24);
+  color: var(--danger);
+}
+.btn-ghost {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.btn-sm {
+  min-height: 42px;
+  padding: 0 14px;
+  font-size: 12.5px;
+}
+
+/* ===================== iOS pill switches ===================== */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 56px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--row-bg);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.switch-row .switch-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  min-width: 0;
+}
+.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--switch-off);
+  cursor: pointer;
+  transition: background 0.28s var(--spring), border-color 0.28s var(--spring);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.3s var(--spring);
+}
+.switch:checked {
+  background: var(--accent);
+  border-color: transparent;
+}
+.switch:checked::after { transform: translateX(20px); }
+.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* ===================== Lists ===================== */
+.user-list,
+.lib-list,
+.row-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.user-list li,
+.lib-list li,
+.row-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--row-bg);
+  border: 1px solid var(--line);
+}
+.user-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.user-info > span:first-child {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.user-main { flex: 1; min-width: 0; }
+.user-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-badge {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.02em;
+}
+.role-admin { background: var(--accent-soft); color: var(--accent); }
+.role-user { background: var(--surface-2); color: var(--ink-sub); }
+.user-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.user-actions .btn { padding: 0 12px; font-size: 12px; }
+.lib-path {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--ink-sub);
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-name {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg {
+  font-size: 12.5px;
+  padding: 6px 0;
+  min-height: 18px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.msg:empty { display: none; }
+.msg-error { color: var(--danger); }
+.msg-ok { color: #1F8A5B; }
+html[data-design="apple"][data-theme="dark"] .msg-ok { color: #30D158; }
+
+/* ===================== Downloads ===================== */
+.dl-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--ink-sub);
+  background: var(--row-bg);
+  border: 1px solid var(--line);
+}
+.pill b { font-size: 13px; font-weight: 700; color: var(--ink); }
+.pill-live { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.pill-live b { color: var(--accent); }
+.dl-list { display: flex; flex-direction: column; gap: 10px; }
+.dl-job {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--row-bg);
+  border: 1px solid var(--line);
+}
+.dl-job-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.dl-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-pill {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+.status-running { background: var(--accent-soft); color: var(--accent); }
+.status-queued { background: var(--surface-2); color: var(--ink-sub); }
+.status-done { background: rgba(31, 138, 91, 0.14); color: #1F8A5B; }
+html[data-design="apple"][data-theme="dark"] .status-done { background: rgba(48, 209, 88, 0.16); color: #30D158; }
+.status-error { background: rgba(255, 69, 58, 0.14); color: var(--danger); }
+.status-cancelled { background: var(--surface-2); color: var(--ink-faint); }
+.dl-meta {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-bar {
+  height: 7px;
+  margin: 10px 0 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.dl-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2, var(--accent)));
+  transition: width 0.55s var(--spring);
+  position: relative;
+  overflow: hidden;
+}
+.dl-bar > span::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.46), transparent);
+  animation: dl-shimmer 1.6s linear infinite;
+}
+@keyframes dl-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+.dl-job-bottom { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dl-pct { font-size: 12px; font-weight: 700; color: var(--accent); font-family: var(--mono); }
+.dl-note {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--ink-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  border-radius: var(--r-md);
+  background: var(--row-bg);
+  border: 1px dashed var(--line-strong);
+}
+.dl-history { display: flex; flex-direction: column; gap: 2px; }
+.dl-hist {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.dl-hist:last-child { border-bottom: none; }
+.dl-hist-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-hist-meta { flex: none; color: var(--ink-faint); font-size: 11px; white-space: nowrap; }
+
+/* ===================== Audit log ===================== */
+.log-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.log-toolbar select {
+  flex: 1 1 130px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 30px 0 11px;
+  font-size: 13px;
+  font-family: var(--font);
+  color: var(--ink);
+  background-color: var(--input-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 16px) 18px, calc(100% - 11px) 18px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+.log-toolbar select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.log-list { max-height: none; }
+.log-empty {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  text-align: center;
+  padding: 20px 0;
+}
+.log-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  margin-bottom: 4px;
+  background: var(--row-bg);
+  font-size: 12.5px;
+  line-height: 1.5;
+  min-width: 0;
+}
+.log-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-top: 6px;
+  background: #30D158;
+}
+.log-dot.fail { background: #FF453A; }
+.log-dot.partial { background: #FFD60A; }
+.log-dot.blocked { background: #FF9F0A; }
 .log-body { flex: 1; min-width: 0; }
 .log-line1 { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.log-user { font-weight: 600; color: var(--text-main, #fff); }
-.log-action { font-size: 10.5px; padding: 1px 7px; border-radius: 5px; background: rgba(10,132,255,0.14); color: #4da3ff; }
-.log-time { color: rgba(255,255,255,0.35); font-size: 11px; margin-left: auto; white-space: nowrap; }
-.log-detail { color: var(--text-sub, rgba(255,255,255,0.6)); word-break: break-word; margin-top: 2px; }
-.log-ip { color: rgba(255,255,255,0.3); font-size: 11px; }
+.log-user { font-weight: 600; color: var(--ink); }
+.log-action {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.log-time { color: var(--ink-faint); font-size: 11px; margin-left: auto; white-space: nowrap; }
+.log-detail { color: var(--ink-sub); word-break: break-word; margin-top: 2px; }
+.log-ip { color: var(--ink-faint); font-size: 11px; }
 .log-more { text-align: center; margin-top: 10px; }
+
+/* ===================== Responsive ===================== */
+@media (min-width: 900px) {
+  .admin-container { padding: 22px 24px 0; }
+  .admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .admin-card { padding: 24px; }
+  .card-downloads,
+  .card-audit { grid-column: 1 / -1; }
+  .log-list { max-height: 460px; overflow-y: auto; }
+  .log-toolbar select { flex: 0 1 auto; min-width: 150px; }
+  .topbar h1 { font-size: 17px; }
+  .dl-summary { margin-bottom: 16px; }
+}
+@media (max-width: 430px) {
+  .admin-container { padding: 12px 12px 0; }
+  .admin-grid { gap: 12px; }
+  .admin-card { padding: 16px 14px; border-radius: 18px; }
+  .admin-card h2 { font-size: 14.5px; margin-bottom: 14px; }
+  .form-row input,
+  .form-row select { flex: 1 1 100%; }
+  .form-row .btn { flex: 1 1 auto; }
+  .user-list li,
+  .lib-list li,
+  .row-list li { padding: 10px; }
+  .user-actions { width: 100%; }
+  .user-actions .btn { flex: 1 1 auto; }
+  .topbar-inner { padding: 0 12px; gap: 6px; }
+  .topbar h1 { font-size: 15.5px; }
+  .btn-back { padding: 0 8px; font-size: 13.5px; }
+}
+@media (max-width: 360px) {
+  .btn { padding: 0 12px; font-size: 13px; }
+  .btn-back { font-size: 13px; padding: 0 6px; }
+  .theme-toggle { width: 42px; height: 42px; }
+  .log-time { margin-left: 0; }
+  .dl-hist-meta { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 </style>
 </head>
 <body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="btn-back" href="/app" aria-label="返回书架">← 返回书架</a>
+    <h1>管理后台</h1>
+    <button type="button" class="theme-toggle" id="themeToggle" onclick="toggleTheme()" aria-label="切换为深色模式" title="明 / 暗">
+      <svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.8 4.8l1.6 1.6M17.6 17.6l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.8 19.2l1.6-1.6M17.6 6.4l1.6-1.6"/></svg>
+      <svg class="ico-moon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8 8.6 8.6 0 1 0 20.2 14.6z"/></svg>
+    </button>
+  </div>
+</header>
+
 <div class="admin-container">
-<a class="btn-back" href="/app">← 返回书架</a>
+<div class="admin-grid">
 
-<div class="admin-card">
-<h2>操作日志 <span class="card-sub">（仅管理员可见）</span></h2>
-<div class="log-toolbar">
-  <select id="logUser" onchange="loadAudit(0)"><option value="">全部账号</option></select>
-  <select id="logAction" onchange="loadAudit(0)"><option value="">全部操作</option></select>
-  <button class="btn btn-ghost" onclick="loadAudit(0)">刷新</button>
-</div>
-<div class="log-list" id="logList"><div class="log-empty">加载中…</div></div>
-<div class="log-more" id="logMore" style="display:none"><button class="btn btn-ghost" onclick="loadAudit(logOffset)">加载更多</button></div>
-</div>
+  <!-- Download queue (top, full width) -->
+  <section class="admin-card card-downloads">
+    <h2>后台下载队列与进度 <span class="card-sub">（队列为空时停止轮询）</span></h2>
+    <div class="dl-summary" id="dlSummary">
+      <span class="pill">下载中 <b>0</b></span>
+      <span class="pill">排队 <b>0</b></span>
+    </div>
+    <div class="dl-list" id="dlActive"><div class="dl-empty">加载中…</div></div>
+    <h3>最近下载记录</h3>
+    <div class="dl-history" id="dlHistory"><div class="dl-empty">加载中…</div></div>
+    <div class="msg" id="dlMsg"></div>
+  </section>
 
-<div class="admin-card">
-<h2>用户管理</h2>
-<div class="form-row">
-<input type="text" id="newUser" placeholder="用户名"><input type="password" id="newPass" placeholder="密码">
-<button class="btn btn-primary" onclick="addUser()">添加</button>
-</div>
-<div class="msg" id="addMsg"></div>
-<ul class="user-list" id="userList"></ul>
-</div>
+  <!-- Users -->
+  <section class="admin-card">
+    <h2>用户管理</h2>
+    <div class="form-row">
+      <input type="text" id="newUser" placeholder="用户名" autocomplete="off">
+      <input type="password" id="newPass" placeholder="密码" autocomplete="new-password">
+      <button type="button" class="btn btn-primary" onclick="addUser()">添加</button>
+    </div>
+    <div class="msg" id="addMsg"></div>
+    <ul class="user-list" id="userList"></ul>
+  </section>
 
-<div class="admin-card">
-<h2>库管理 <span style="font-size:12px;color:#636368;font-weight:400">（存储路径）</span></h2>
-<div class="form-row">
-<input type="text" id="newLibPath" placeholder="/comics">
-<input type="text" id="newLibName" placeholder="库名称（如：日漫）">
-<button class="btn btn-primary" onclick="addLib()">添加库</button>
-</div>
-<div class="msg" id="libMsg"></div>
-<ul class="lib-list" id="libList"></ul>
-</div>
+  <!-- Libraries -->
+  <section class="admin-card">
+    <h2>库管理 <span class="card-sub">（存储路径）</span></h2>
+    <div class="form-row">
+      <input type="text" id="newLibPath" placeholder="/comics" autocomplete="off">
+      <input type="text" id="newLibName" placeholder="库名称（如：日漫）" autocomplete="off">
+      <button type="button" class="btn btn-primary" onclick="addLib()">添加库</button>
+    </div>
+    <div class="msg" id="libMsg"></div>
+    <ul class="lib-list" id="libList"></ul>
+  </section>
 
-<div class="admin-card">
-<h2>自动解密 JM 加密漫画 <span style="font-size:12px;color:#636368;font-weight:400">（默认关闭）</span></h2>
-<p style="font-size:12px;color:#98989d;margin:0 0 14px;line-height:1.6">
-  部分 JM 漫画 PDF 被加密，浏览器 pdf.js 无法打开且缺封面。开启后，阅读器会定时把仍为加密的 PDF
-  原地解密（保留 <code style="font-size:11px">.enc.bak</code> 备份），解密后即可正常阅读并自动生成封面。
-</p>
-<div class="form-row" style="align-items:center">
-  <label style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1">
-    <input type="checkbox" id="autoDecrypt" onchange="saveSettings()" style="width:18px;height:18px;flex:none">
-    <span>启用自动解密</span>
-  </label>
-</div>
-<div class="form-row">
-  <input type="password" id="decryptPassword" placeholder="加密密码" autocomplete="new-password">
-  <button class="btn btn-primary" onclick="saveSettings()">保存</button>
-  <button class="btn btn-ghost" id="clearPwdBtn" onclick="clearDecrypt()" style="display:none">清除口令</button>
-</div>
-<div class="msg" id="decryptMsg"></div>
-</div>
+  <!-- Settings: auto decrypt + delete permission -->
+  <section class="admin-card card-settings">
+    <h2>功能设置 <span class="card-sub">（默认关闭）</span></h2>
 
-<div class="admin-card">
-<h2>允许删除漫画 <span style="font-size:12px;color:#636368;font-weight:400">（默认关闭 · 高危）</span></h2>
-<p style="font-size:12px;color:#98989d;margin:0 0 14px;line-height:1.6">
-  开启后，管理员在书架长按漫画（或进入详情）可出现「删除漫画」按钮，一键彻底删除该漫画的
-  <b>文件本体、封面与全部元数据（进度/收藏/浏览/点赞/评论/书架）</b>。此操作不可恢复，请谨慎开启。
-</p>
-<div class="form-row" style="align-items:center">
-  <label style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1">
-    <input type="checkbox" id="allowDeleteComic" onchange="saveSettings()" style="width:18px;height:18px;flex:none">
-    <span>启用一键删除漫画</span>
-  </label>
-</div>
-<div class="msg" id="deleteMsg"></div>
-</div>
+    <div class="settings-block">
+      <h3>自动解密 JM 加密漫画 <span class="card-sub">（默认关闭）</span></h3>
+      <p class="card-note">
+        部分 JM 漫画 PDF 被加密，浏览器 pdf.js 无法打开且缺封面。开启后，阅读器会定时把仍为加密的 PDF
+        原地解密（保留 <code>.enc.bak</code> 备份），解密后即可正常阅读并自动生成封面。
+      </p>
+      <label class="switch-row" for="autoDecrypt">
+        <span class="switch-label">启用自动解密</span>
+        <input type="checkbox" class="switch" id="autoDecrypt" onchange="saveSettings()">
+      </label>
+      <div class="form-row">
+        <input type="password" id="decryptPassword" placeholder="加密密码" autocomplete="new-password">
+        <button type="button" class="btn btn-primary" onclick="saveSettings()">保存</button>
+        <button type="button" class="btn btn-ghost" id="clearPwdBtn" onclick="clearDecrypt()" style="display:none">清除口令</button>
+      </div>
+      <div class="msg" id="decryptMsg"></div>
+    </div>
 
-<div class="admin-card">
-<h2>失效阅读记录 <span style="font-size:12px;color:#636368;font-weight:400">（文件已不在书库）</span></h2>
-<p style="font-size:12px;color:#98989d;margin:0 0 14px;line-height:1.6">
-  漫画文件如果在应用之外（SMB / FTP / 命令行）被删除、移动或改名，其他用户留下的阅读进度与收藏记录不会自动清除，
-  会变成指向空处的「失效记录」。下面列出这些记录，可按需清理。清理只删除记录，不触碰任何文件。
-</p>
-<div class="form-row" style="align-items:center">
-  <button class="btn btn-ghost" onclick="loadOrphans()">刷新列表</button>
-  <button class="btn btn-ghost" onclick="cleanOrphans(null)" id="cleanAllBtn" style="display:none">清理全部</button>
-</div>
-<ul class="user-list" id="orphanList"><div class="log-empty">未加载</div></ul>
-<div class="msg" id="orphanMsg"></div>
+    <div class="settings-block">
+      <h3>允许删除漫画 <span class="card-sub">（默认关闭 · 高危）</span></h3>
+      <p class="card-note">
+        开启后，管理员在书架长按漫画（或进入详情）可出现「删除漫画」按钮，一键彻底删除该漫画的
+        <b>文件本体、封面与全部元数据（进度/收藏/浏览/点赞/评论/书架）</b>。此操作不可恢复，请谨慎开启。
+      </p>
+      <label class="switch-row" for="allowDeleteComic">
+        <span class="switch-label">启用一键删除漫画</span>
+        <input type="checkbox" class="switch" id="allowDeleteComic" onchange="saveSettings()">
+      </label>
+      <div class="msg" id="deleteMsg"></div>
+    </div>
+  </section>
+
+  <!-- Orphans -->
+  <section class="admin-card card-orphans">
+    <h2>失效阅读记录 <span class="card-sub">（文件已不在书库）</span></h2>
+    <p class="card-note">
+      漫画文件如果在应用之外（SMB / FTP / 命令行）被删除、移动或改名，其他用户留下的阅读进度与收藏记录不会自动清除，
+      会变成指向空处的「失效记录」。下面列出这些记录，可按需清理。清理只删除记录，不触碰任何文件。
+    </p>
+    <div class="form-row">
+      <button type="button" class="btn btn-ghost" onclick="loadOrphans()">刷新列表</button>
+      <button type="button" class="btn btn-ghost" onclick="cleanOrphans(null)" id="cleanAllBtn" style="display:none">清理全部</button>
+    </div>
+    <ul class="row-list" id="orphanList"><li class="log-empty">未加载</li></ul>
+    <div class="msg" id="orphanMsg"></div>
+  </section>
+
+  <!-- Audit log (bottom, full width) -->
+  <section class="admin-card card-audit">
+    <h2>操作日志 <span class="card-sub">（仅管理员可见）</span></h2>
+    <div class="log-toolbar">
+      <select id="logUser" onchange="loadAudit(0)"><option value="">全部账号</option></select>
+      <select id="logAction" onchange="loadAudit(0)"><option value="">全部操作</option></select>
+      <button type="button" class="btn btn-ghost" onclick="loadAudit(0)">刷新</button>
+    </div>
+    <div class="log-list" id="logList"><div class="log-empty">加载中…</div></div>
+    <div class="log-more" id="logMore" style="display:none"><button type="button" class="btn btn-ghost" onclick="loadAudit(logOffset)">加载更多</button></div>
+  </section>
+
 </div>
 </div>
 
 <script>
-var API=location.origin;
+var API = location.origin;
 // Session is carried by an HttpOnly cookie; no token is stored client-side.
-async function api(path,opts){
- opts=opts||{}; opts.headers=Object.assign({'X-Requested-With':'comic-reader'},opts.headers||{});
- if(opts.body&&typeof opts.body=='object'){ opts.headers['Content-Type']='application/json'; opts.body=JSON.stringify(opts.body); }
- var r=await fetch(API+path,opts);
- if(r.status==401){ localStorage.clear(); location.href='/'; throw new Error('expired'); }
- return r;
+async function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({ 'X-Requested-With': 'comic-reader' }, opts.headers || {});
+  if (opts.body && typeof opts.body == 'object') {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(opts.body);
+  }
+  var r = await fetch(API + path, opts);
+  if (r.status === 401) { localStorage.clear(); location.href = '/'; throw new Error('expired'); }
+  return r;
 }
 
-async function loadUsers(){
- try{
-  var r=await api('/api/admin/users'); var users=await r.json();
-  document.getElementById('userList').innerHTML=users.map(function(u){
-   var un=escAttr(u.username);
-   return '<li><div class="user-info"><span>'+esc(u.username)+'</span><span class="role-badge '+(u.role=='admin'?'role-admin':'role-user')+'">'+u.role+'</span></div>'+
-    '<div class="user-actions"><button class="btn btn-primary" onclick="setRole(\''+un+'\',\''+(u.role=='admin'?'user':'admin')+'\')">'+(u.role=='admin'?'降为用户':'设为管理员')+'</button>'+
-    '<button class="btn btn-danger" onclick="resetPwd(\''+un+'\')">重置密码</button>'+
-    (u.role!='admin'?'<button class="btn btn-danger" onclick="delUser(\''+un+'\')">删除</button>':'')+'</div></li>';
-  }).join('');
- }catch(e){}
+/* ---------- Theme / meta ---------- */
+function metaColor() {
+  var html = document.documentElement;
+  var dark = html.dataset.theme === 'dark';
+  var apple = html.dataset.design === 'apple';
+  if (apple) return dark ? '#0A0A0F' : '#EDF2FB';
+  return dark ? '#121211' : '#F6F4EE';
 }
-async function addUser(){ var u=document.getElementById('newUser').value.trim(), p=document.getElementById('newPass').value;
- if(!u||!p){ showMsg('addMsg','请输入用户名和密码',1); return; }
- var r=await api('/api/admin/users',{method:'POST',body:{username:u,password:p}});
- var d=await r.json();
- if(r.ok){ showMsg('addMsg','已添加: '+u,0); loadUsers(); document.getElementById('newUser').value=''; document.getElementById('newPass').value=''; }
- else showMsg('addMsg',d.error,1);
+function syncThemeToggle() {
+  var dark = document.documentElement.dataset.theme === 'dark';
+  var btn = document.getElementById('themeToggle');
+  if (btn) btn.setAttribute('aria-label', dark ? '切换为浅色模式' : '切换为深色模式');
+  var meta = document.getElementById('metaThemeColor');
+  if (meta) meta.setAttribute('content', metaColor());
 }
-async function delUser(u){ if(!confirm('删除 '+u+'？')) return;
- var r=await api('/api/admin/users/'+encodeURIComponent(u),{method:'DELETE'}); var d=await r.json();
- if(r.ok) loadUsers(); else showMsg('addMsg',d.error,1);
-}
-async function resetPwd(u){ var p=prompt('为 '+u+' 设置新密码：'); if(!p) return;
- var r=await api('/api/admin/users/'+encodeURIComponent(u)+'/password',{method:'PUT',body:{newPassword:p}});
- var d=await r.json(); alert(d.success?'已重置':d.error);
-}
-async function setRole(u,role){
- var r=await api('/api/admin/users/'+encodeURIComponent(u)+'/role',{method:'PUT',body:{role:role}});
- var d=await r.json();
- if(r.ok) loadUsers(); else showMsg('addMsg',d.error,1);
+function toggleTheme() {
+  var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('fn_comic_theme', next); } catch (e) { }
+  syncThemeToggle();
 }
 
-async function loadLibs(){
- try{
-  var r=await api('/api/admin/libraries'); var libs=await r.json();
-  document.getElementById('libList').innerHTML=libs.map(function(l){
-   return '<li><span class="lib-path">'+esc(l.path)+'</span><span style="font-size:12px;color:#636368">'+esc(l.name||'未命名')+'</span>'+
-    '<button class="btn btn-danger" style="padding:3px 10px;font-size:11px" onclick="delLib('+l.id+')">删除</button></li>';
-  }).join('');
- }catch(e){}
+/* ---------- Download queue ---------- */
+var dlTimer = null;
+var dlLoading = false;
+
+function statusText(s) {
+  if (s === 'running') return '下载中';
+  if (s === 'queued') return '排队中';
+  if (s === 'done') return '已完成';
+  if (s === 'error') return '失败';
+  if (s === 'cancelled') return '已取消';
+  return s || '未知';
 }
-async function addLib(){ var path=document.getElementById('newLibPath').value.trim(), name=document.getElementById('newLibName').value.trim();
- if(!path){ showMsg('libMsg','请输入路径',1); return; }
- var r=await api('/api/admin/libraries',{method:'POST',body:{path:path,name:name||path.split('/').pop()}});
- var d=await r.json();
- if(r.ok){ showMsg('libMsg','已添加',0); loadLibs(); document.getElementById('newLibPath').value=''; document.getElementById('newLibName').value=''; }
- else showMsg('libMsg',d.error,1);
+function statusClass(s) {
+  if (s === 'running') return 'status-running';
+  if (s === 'queued') return 'status-queued';
+  if (s === 'done') return 'status-done';
+  if (s === 'error') return 'status-error';
+  return 'status-cancelled';
 }
-async function delLib(id){ if(!confirm('删除此库？')) return;
- var r=await api('/api/admin/libraries/'+id,{method:'DELETE'});
- if(r.ok) loadLibs();
+function pctOf(j) {
+  var p = Number(j && j.overall);
+  if (!isFinite(p)) p = 0;
+  return Math.max(0, Math.min(100, Math.round(p)));
+}
+function cancelable(j) { return j.status === 'running' || j.status === 'queued'; }
+
+function jobCard(j) {
+  var pct = pctOf(j);
+  var live = j.status === 'running' || j.status === 'queued';
+  var chapter = j.epCount ? ('章节 ' + (j.epIndex || 0) + '/' + j.epCount) : '解析章节中';
+  var pages = j.pageTotal ? (' · 页 ' + (j.pageDone || 0) + '/' + j.pageTotal) : '';
+  var meta = [j.sourceKey || '在线源', j.user || '未知用户', chapter + pages].join(' · ');
+  return '<div class="dl-job">'
+    + '<div class="dl-job-top">'
+    +   '<span class="dl-title" title="' + escAttr(j.title || '未命名') + '">' + esc(j.title || '未命名') + '</span>'
+    +   '<span class="status-pill ' + statusClass(j.status) + '">' + esc(statusText(j.status)) + '</span>'
+    + '</div>'
+    + '<div class="dl-meta">' + esc(meta) + '</div>'
+    + '<div class="dl-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '">'
+    +   '<span style="width:' + pct + '%"></span>'
+    + '</div>'
+    + '<div class="dl-job-bottom">'
+    +   '<span class="dl-pct">' + pct + '%</span>'
+    +   '<span class="dl-note">' + esc(j.message || '') + '</span>'
+    +   (cancelable(j)
+        ? '<button type="button" class="btn btn-ghost btn-sm" data-job="' + escAttr(j.id) + '" onclick="cancelDownload(this.dataset.job)">取消</button>'
+        : '')
+    + '</div>'
+    + '</div>';
+}
+function histRow(x) {
+  var files = Array.isArray(x.files) ? x.files.length : 0;
+  var detail = (x.epCount ? x.epCount + ' 章' : '') + (files ? ' · ' + files + ' 个文件' : '');
+  return '<div class="dl-hist">'
+    + '<span class="dl-hist-title" title="' + escAttr(x.title || '') + '">' + esc(x.title || '未命名') + '</span>'
+    + '<span class="status-pill ' + statusClass(x.status) + '">' + esc(statusText(x.status)) + '</span>'
+    + '<span class="dl-hist-meta">' + esc(detail) + (x.finishedAt ? ' · ' + esc(fmtTime(x.finishedAt)) : '') + '</span>'
+    + '</div>';
 }
 
-async function loadSettings(){
- try{
-  var r=await api('/api/admin/settings'); var s=await r.json();
-  document.getElementById('autoDecrypt').checked = !!s.autoDecrypt;
-  document.getElementById('decryptPassword').value = '';
-  document.getElementById('decryptPassword').placeholder = s.hasDecryptPassword ? '已配置（留空则保持不变）' : '未配置（留空则不自动解密）';
-  document.getElementById('clearPwdBtn').style.display = s.hasDecryptPassword ? '' : 'none';
-  document.getElementById('allowDeleteComic').checked = !!s.allowDeleteComic;
- }catch(e){}
-}
-async function saveSettings(){
- var autoDecrypt=document.getElementById('autoDecrypt').checked;
- var decryptPassword=document.getElementById('decryptPassword').value;
- var allowDeleteComic=document.getElementById('allowDeleteComic').checked;
- var body={autoDecrypt:autoDecrypt,allowDeleteComic:allowDeleteComic};
- if(decryptPassword) body.decryptPassword=decryptPassword;
- try{
-  var r=await api('/api/admin/settings',{method:'POST',body:body});
-  var d=await r.json();
-  if(r.ok){ showMsg('decryptMsg', autoDecrypt?'已开启自动解密，正在后台解密加密漫画':'已关闭自动解密',0);
-           showMsg('deleteMsg', allowDeleteComic?'已开启一键删除漫画（长按漫画或进详情即可删除）':'已关闭一键删除漫画',0);
-           loadSettings(); }
-  else showMsg('decryptMsg', d.error, 1);
- }catch(e){ showMsg('decryptMsg','保存失败',1); }
-}
-async function clearDecrypt(){
- if(!confirm('清除已保存的加密密码？清除后不再自动解密，直到重新填写。')) return;
- try{
-  var r=await api('/api/admin/settings',{method:'POST',body:{clearDecryptPassword:true}});
-  if(r.ok){ showMsg('decryptMsg','已清除加密密码',0); loadSettings(); }
-  else{ var d=await r.json(); showMsg('decryptMsg', d.error, 1); }
- }catch(e){ showMsg('decryptMsg','清除失败',1); }
+function scheduleDlPoll(hasActive) {
+  if (dlTimer) { clearTimeout(dlTimer); dlTimer = null; }
+  if (hasActive) {
+    dlTimer = setTimeout(function () { dlTimer = null; loadDownloads(true); }, 2500);
+  }
 }
 
-function showMsg(id,text,err){ var el=document.getElementById(id); el.textContent=text; el.className='msg '+(err?'msg-error':'msg-ok'); }
-function esc(s){ var d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+function renderDownloads(d) {
+  var active = Array.isArray(d.active) ? d.active : [];
+  var items = Array.isArray(d.items) ? d.items : [];
+  var running = active.filter(function (x) { return x.status === 'running'; }).length;
+  var queued = active.filter(function (x) { return x.status === 'queued'; }).length;
+  var done = items.filter(function (x) { return x.status === 'done'; }).length;
+
+  document.getElementById('dlSummary').innerHTML =
+    '<span class="pill' + (running ? ' pill-live' : '') + '">下载中 <b>' + running + '</b></span>'
+    + '<span class="pill">排队 <b>' + queued + '</b></span>'
+    + '<span class="pill">最近完成 <b>' + done + '</b></span>';
+
+  document.getElementById('dlActive').innerHTML = active.length
+    ? active.map(jobCard).join('')
+    : '<div class="dl-empty">当前没有进行中的下载任务</div>';
+
+  document.getElementById('dlHistory').innerHTML = items.length
+    ? items.slice(0, 8).map(histRow).join('')
+    : '<div class="dl-empty">暂无下载记录</div>';
+
+  scheduleDlPoll(active.length > 0);
+}
+
+async function loadDownloads(silent) {
+  if (dlLoading) return;
+  dlLoading = true;
+  try {
+    var r = await api('/api/online/downloads?scope=all&limit=20');
+    if (!r.ok) throw new Error('bad status');
+    var d = await r.json();
+    renderDownloads(d);
+  } catch (e) {
+    scheduleDlPoll(false);
+    if (!silent) {
+      document.getElementById('dlActive').innerHTML = '<div class="dl-empty">加载失败</div>';
+      document.getElementById('dlHistory').innerHTML = '';
+    }
+  } finally {
+    dlLoading = false;
+  }
+}
+
+async function cancelDownload(id) {
+  if (!id) return;
+  try {
+    var r = await api('/api/online/download/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+    var d = await r.json();
+    if (r.ok) {
+      showMsg('dlMsg', '已取消：' + (d.job && d.job.title ? d.job.title : '任务'), 0);
+      loadDownloads(true);
+    } else {
+      showMsg('dlMsg', d.error || '取消失败', 1);
+    }
+  } catch (e) {
+    if (e && e.message !== 'expired') showMsg('dlMsg', '取消失败', 1);
+  }
+}
+
+/* ---------- Users ---------- */
+async function loadUsers() {
+  try {
+    var r = await api('/api/admin/users');
+    var users = await r.json();
+    document.getElementById('userList').innerHTML = users.map(function (u) {
+      var un = escAttr(u.username);
+      var isAdmin = u.role == 'admin';
+      return '<li>'
+        + '<div class="user-info"><span>' + esc(u.username) + '</span>'
+        + '<span class="role-badge ' + (isAdmin ? 'role-admin' : 'role-user') + '">' + esc(u.role) + '</span></div>'
+        + '<div class="user-actions">'
+        + '<button type="button" class="btn btn-primary" data-user="' + un + '" data-role="' + (isAdmin ? 'user' : 'admin') + '" onclick="setRole(this.dataset.user,this.dataset.role)">' + (isAdmin ? '降为用户' : '设为管理员') + '</button>'
+        + '<button type="button" class="btn btn-danger" data-user="' + un + '" onclick="resetPwd(this.dataset.user)">重置密码</button>'
+        + (isAdmin ? '' : '<button type="button" class="btn btn-danger" data-user="' + un + '" onclick="delUser(this.dataset.user)">删除</button>')
+        + '</div></li>';
+    }).join('');
+  } catch (e) { }
+}
+async function addUser() {
+  var u = document.getElementById('newUser').value.trim();
+  var p = document.getElementById('newPass').value;
+  if (!u || !p) { showMsg('addMsg', '请输入用户名和密码', 1); return; }
+  var r = await api('/api/admin/users', { method: 'POST', body: { username: u, password: p } });
+  var d = await r.json();
+  if (r.ok) {
+    showMsg('addMsg', '已添加: ' + u, 0);
+    loadUsers();
+    document.getElementById('newUser').value = '';
+    document.getElementById('newPass').value = '';
+  } else showMsg('addMsg', d.error, 1);
+}
+async function delUser(u) {
+  if (!confirm('删除 ' + u + '？')) return;
+  var r = await api('/api/admin/users/' + encodeURIComponent(u), { method: 'DELETE' });
+  var d = await r.json();
+  if (r.ok) loadUsers(); else showMsg('addMsg', d.error, 1);
+}
+async function resetPwd(u) {
+  var p = prompt('为 ' + u + ' 设置新密码：');
+  if (!p) return;
+  var r = await api('/api/admin/users/' + encodeURIComponent(u) + '/password', { method: 'PUT', body: { newPassword: p } });
+  var d = await r.json();
+  alert(d.success ? '已重置' : d.error);
+}
+async function setRole(u, role) {
+  var r = await api('/api/admin/users/' + encodeURIComponent(u) + '/role', { method: 'PUT', body: { role: role } });
+  var d = await r.json();
+  if (r.ok) loadUsers(); else showMsg('addMsg', d.error, 1);
+}
+
+/* ---------- Libraries ---------- */
+async function loadLibs() {
+  try {
+    var r = await api('/api/admin/libraries');
+    var libs = await r.json();
+    document.getElementById('libList').innerHTML = libs.map(function (l) {
+      return '<li>'
+        + '<span class="lib-path" title="' + escAttr(l.path) + '">' + esc(l.path) + '</span>'
+        + '<span class="lib-name">' + esc(l.name || '未命名') + '</span>'
+        + '<button type="button" class="btn btn-danger btn-sm" data-id="' + escAttr(l.id) + '" onclick="delLib(this.dataset.id)">删除</button>'
+        + '</li>';
+    }).join('');
+  } catch (e) { }
+}
+async function addLib() {
+  var path = document.getElementById('newLibPath').value.trim();
+  var name = document.getElementById('newLibName').value.trim();
+  if (!path) { showMsg('libMsg', '请输入路径', 1); return; }
+  var r = await api('/api/admin/libraries', { method: 'POST', body: { path: path, name: name || path.split('/').pop() } });
+  var d = await r.json();
+  if (r.ok) {
+    showMsg('libMsg', '已添加', 0);
+    loadLibs();
+    document.getElementById('newLibPath').value = '';
+    document.getElementById('newLibName').value = '';
+  } else showMsg('libMsg', d.error, 1);
+}
+async function delLib(id) {
+  if (!confirm('删除此库？')) return;
+  var r = await api('/api/admin/libraries/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (r.ok) loadLibs();
+}
+
+/* ---------- Settings ---------- */
+async function loadSettings() {
+  try {
+    var r = await api('/api/admin/settings');
+    var s = await r.json();
+    document.getElementById('autoDecrypt').checked = !!s.autoDecrypt;
+    document.getElementById('decryptPassword').value = '';
+    document.getElementById('decryptPassword').placeholder = s.hasDecryptPassword ? '已配置（留空则保持不变）' : '未配置（留空则不自动解密）';
+    document.getElementById('clearPwdBtn').style.display = s.hasDecryptPassword ? '' : 'none';
+    document.getElementById('allowDeleteComic').checked = !!s.allowDeleteComic;
+  } catch (e) { }
+}
+async function saveSettings() {
+  var autoDecrypt = document.getElementById('autoDecrypt').checked;
+  var decryptPassword = document.getElementById('decryptPassword').value;
+  var allowDeleteComic = document.getElementById('allowDeleteComic').checked;
+  var body = { autoDecrypt: autoDecrypt, allowDeleteComic: allowDeleteComic };
+  if (decryptPassword) body.decryptPassword = decryptPassword;
+  try {
+    var r = await api('/api/admin/settings', { method: 'POST', body: body });
+    var d = await r.json();
+    if (r.ok) {
+      showMsg('decryptMsg', autoDecrypt ? '已开启自动解密，正在后台解密加密漫画' : '已关闭自动解密', 0);
+      showMsg('deleteMsg', allowDeleteComic ? '已开启一键删除漫画（长按漫画或进详情即可删除）' : '已关闭一键删除漫画', 0);
+      loadSettings();
+    } else showMsg('decryptMsg', d.error, 1);
+  } catch (e) { showMsg('decryptMsg', '保存失败', 1); }
+}
+async function clearDecrypt() {
+  if (!confirm('清除已保存的加密密码？清除后不再自动解密，直到重新填写。')) return;
+  try {
+    var r = await api('/api/admin/settings', { method: 'POST', body: { clearDecryptPassword: true } });
+    if (r.ok) { showMsg('decryptMsg', '已清除加密密码', 0); loadSettings(); }
+    else { var d = await r.json(); showMsg('decryptMsg', d.error, 1); }
+  } catch (e) { showMsg('decryptMsg', '清除失败', 1); }
+}
+
+function showMsg(id, text, err) {
+  var el = document.getElementById(id);
+  el.textContent = text;
+  el.className = 'msg ' + (err ? 'msg-error' : 'msg-ok');
+}
+function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
 // esc() escapes text nodes only; attribute/JS-string contexts need quotes and
 // backslashes escaped too, or a username could break out of the onclick handler.
-function escAttr(s){
-  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')
-    .replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\/g,'\\\\');
+function escAttr(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\/g, '\\\\');
 }
 
+/* ---------- Audit ---------- */
 var logOffset = 0;
 var ACTION_LABEL = {
   'login': '登录', 'delete-comic': '删除漫画', 'online-download': '下载入库',
@@ -274,13 +1272,13 @@ var ACTION_LABEL = {
   'update-settings': '修改设置'
 };
 
-function fmtTime(iso) {
-  try {
-    var d = new Date(iso);
-    var p = function (n) { return (n < 10 ? '0' : '') + n; };
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' '
-      + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
-  } catch (e) { return iso; }
+function fmtTime(s) {
+  if (s === null || s === undefined || s === '') return '';
+  var d = new Date(s);
+  if (isNaN(d.getTime())) return String(s);
+  var p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' '
+    + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 
 async function loadAudit(offset) {
@@ -299,17 +1297,23 @@ async function loadAudit(offset) {
     var us = document.getElementById('logUser');
     if (us.options.length <= 1) {
       var seen = {};
-      d.items.forEach(function (x) {
+      (d.items || []).forEach(function (x) {
         if (x.user && !seen[x.user]) {
           seen[x.user] = 1;
-          var o = document.createElement('option'); o.value = x.user; o.textContent = x.user; us.appendChild(o);
+          var o = document.createElement('option');
+          o.value = x.user;
+          o.textContent = x.user;
+          us.appendChild(o);
         }
       });
     }
     var as = document.getElementById('logAction');
     if (as.options.length <= 1) {
       (d.actions || []).forEach(function (k) {
-        var o = document.createElement('option'); o.value = k; o.textContent = ACTION_LABEL[k] || k; as.appendChild(o);
+        var o = document.createElement('option');
+        o.value = k;
+        o.textContent = ACTION_LABEL[k] || k;
+        as.appendChild(o);
       });
     }
 
@@ -338,47 +1342,50 @@ async function loadAudit(offset) {
   }
 }
 
-async function loadOrphans(){
-  var list=document.getElementById('orphanList');
-  list.innerHTML='<div class="log-empty">加载中…</div>';
-  try{
-    var r=await api('/api/admin/orphans'); var d=await r.json();
-    var items=d.entries||[];
-    document.getElementById('cleanAllBtn').style.display=items.length?'inline-block':'none';
-    if(!items.length){ list.innerHTML='<div class="log-empty">没有失效记录</div>'; return; }
-    list.innerHTML=items.map(function(e){
-      var tags=[];
-      if(e.bookmarked) tags.push('已收藏');
-      if(e.page>0) tags.push('读到 '+e.page);
+/* ---------- Orphans ---------- */
+async function loadOrphans() {
+  var list = document.getElementById('orphanList');
+  list.innerHTML = '<li class="log-empty">加载中…</li>';
+  try {
+    var r = await api('/api/admin/orphans');
+    var d = await r.json();
+    var items = d.entries || [];
+    document.getElementById('cleanAllBtn').style.display = items.length ? '' : 'none';
+    if (!items.length) { list.innerHTML = '<li class="log-empty">没有失效记录</li>'; return; }
+    list.innerHTML = items.map(function (e) {
+      var tags = [];
+      if (e.bookmarked) tags.push('已收藏');
+      if (e.page > 0) tags.push('读到 ' + e.page);
       return '<li>'
-        + '<div class="user-main"><div class="user-name">'+esc(e.name||e.id)+'</div>'
-        + '<div class="log-ip">'+esc(e.user)+(tags.length?' · '+tags.join(' · '):'')
-        + (e.updatedAt?' · '+esc(fmtTime(e.updatedAt)):'')+'</div></div>'
-        + '<button class="btn btn-ghost" data-oid="'+esc(e.id)+'" onclick="cleanOrphans([this.dataset.oid])">清理</button>'
+        + '<div class="user-main"><div class="user-name">' + esc(e.name || e.id) + '</div>'
+        + '<div class="log-ip">' + esc(e.user) + (tags.length ? ' · ' + esc(tags.join(' · ')) : '')
+        + (e.updatedAt ? ' · ' + esc(fmtTime(e.updatedAt)) : '') + '</div></div>'
+        + '<button type="button" class="btn btn-ghost btn-sm" data-oid="' + escAttr(e.id) + '" onclick="cleanOrphans([this.dataset.oid])">清理</button>'
         + '</li>';
     }).join('');
-  }catch(err){ list.innerHTML='<div class="log-empty">加载失败</div>'; }
+  } catch (err) {
+    list.innerHTML = '<li class="log-empty">加载失败</li>';
+  }
 }
 
-async function cleanOrphans(ids){
+async function cleanOrphans(ids) {
   var label = ids ? '这 1 条记录' : '全部失效记录';
-  if(!confirm('确定清理'+label+'？\n\n只删除记录，不触碰任何漫画文件。')) return;
-  try{
-    var r=await api('/api/admin/orphans/clean',{method:'POST',body:{ids:ids}});
-    var d=await r.json();
-    if(r.ok){ showMsg('orphanMsg','已清理 '+d.removed+' 条',0); loadOrphans(); }
-    else showMsg('orphanMsg',d.error||'清理失败',1);
-  }catch(e){ showMsg('orphanMsg','清理失败',1); }
+  if (!confirm('确定清理' + label + '？\n\n只删除记录，不触碰任何漫画文件。')) return;
+  try {
+    var r = await api('/api/admin/orphans/clean', { method: 'POST', body: { ids: ids } });
+    var d = await r.json();
+    if (r.ok) { showMsg('orphanMsg', '已清理 ' + d.removed + ' 条', 0); loadOrphans(); }
+    else showMsg('orphanMsg', d.error || '清理失败', 1);
+  } catch (e) { showMsg('orphanMsg', '清理失败', 1); }
 }
 
-function fmtTime(s){
-  if(!s) return '';
-  var d=new Date(s); if(isNaN(d)) return s;
-  var p=function(n){ return n<10?'0'+n:''+n; };
-  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());
-}
-
-loadUsers(); loadLibs(); loadSettings(); loadAudit(0); loadOrphans();
+syncThemeToggle();
+loadDownloads(false);
+loadUsers();
+loadLibs();
+loadSettings();
+loadAudit(0);
+loadOrphans();
 </script>
 </body>
 </html>

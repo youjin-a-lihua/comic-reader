@@ -9,8 +9,10 @@ const crypto = require('crypto');
 const http = require('http');
 const net = require('net');
 
-const { authenticate, findUser } = require('./lib/auth');
-const { scanAsync, fileId } = require('./lib/scanner');
+const { authenticate, findUser, listUsers, addUser, removeUser, resetPassword, setRole } = require('./lib/auth');
+const { recommend } = require('./lib/recommendations');
+const { scanAsync, fileId, chapterLabel } = require('./lib/scanner');
+const { seriesCore, normalizeSeries, splitSeriesVolume } = require('./lib/text-normalize');
 const {
   getUserProgress,
   saveProgress,
@@ -22,14 +24,14 @@ const {
   PROGRESS_FILE
 } = require('./lib/progress');
 const { getImageList, extractImage } = require('./lib/cbz');
-const { generate, prewarm, get: getCover, hasCover, saveCover, cachePath: coverCachePath } = require('./lib/thumbnail');
+const { generate, prewarm, get: getCover, hasCover, coverVersion, saveCover, cachePath: coverCachePath } = require('./lib/thumbnail');
 const { getToc, getChapter, getResource } = require('./lib/epub');
 const { getStore, installExitHooks, flushAll } = require('./lib/jsonstore');
 const { getSettings, saveSettings } = require('./lib/settings');
 const { autoDecryptOnce, startAutoDecryptScheduler } = require('./lib/autodecrypt');
 const { isEncryptedPdf, decryptPdfBuffer, decryptFileInPlace } = require('./lib/decrypt');
 const { getOnlineImage, ssrfCheck } = require('./lib/online-image');
-const { startDownload, getJob, publicJob, listHistory } = require('./lib/onlinedl');
+const { startDownload, getJob, publicJob, listHistory, listActiveJobs, cancelJob } = require('./lib/onlinedl');
 const audit = require('./lib/auditlog');
 const onlineSources = require('./lib/sources');
 
@@ -141,7 +143,14 @@ app.use('/vendor', express.static(path.join(PUBLIC_DIR, 'vendor'), {
     res.set('Cache-Control', 'public, max-age=604800');
   }
 }));
-app.use(express.static(PUBLIC_DIR, { index: false }));
+// HTML must always revalidate: it carries the ?v= asset versions, and a stale copy pins the
+// browser to a stale app.js forever.
+app.use(express.static(PUBLIC_DIR, {
+  index: false,
+  setHeaders: (res, filePath) => {
+    if (/\.html?$/i.test(filePath)) res.set('Cache-Control', 'no-cache');
+  }
+}));
 
 const AUTH_COOKIE = 'fn_comic_token';
 
@@ -256,6 +265,19 @@ app.get('/api/me', authMiddleware, async (req, res) => {
   res.json({ user: { username: req.user.username, role: req.user.role } });
 });
 
+app.get('/api/progress-summary', authMiddleware, async (req, res) => {
+  const progress = getUserProgress(req.user.username);
+  const userKey = crypto.createHash('sha1').update(req.user.username).digest('hex').slice(0, 8);
+  const progHash = crypto.createHash('md5').update(JSON.stringify(progress)).digest('hex').slice(0, 12);
+  const etag = `W/"prog-${userKey}-${progHash}"`;
+  res.set('Cache-Control', 'private, no-cache');
+  res.vary('Authorization');
+  res.vary('Cookie');
+  res.set('ETag', etag);
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  res.json({ progress });
+});
+
 app.post('/api/logout', (req, res) => {
   res.set('Set-Cookie', `${AUTH_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`);
   res.json({ success: true });
@@ -265,18 +287,47 @@ let _scanCache = null;
 let _scanMap = null;
 let _scanTime = 0;
 let _scanVersion = 'init';
-// Serialise concurrent scans: without this lock every first-page request rescans all libraries.
 let _scanPromise = null;
+let _bgScanPromise = null;
+let _forceScanning = false;
+let _scanGeneration = 0;
+let _nextProbe = 0;
+let _libsStamp = null;
+const _libSkeletonCache = new Map();
 const SCAN_CACHE_TTL = 600000;
+const STAMP_INTERVAL = 2000;
 
-function invalidateScan() {
-  _scanCache = null;
-  _scanMap = null;
-  _scanTime = 0;
+async function computeLibsStamp() {
+  const parts = [];
+  for (const lib of readLibs()) {
+    if (!lib || !lib.path) continue;
+    let entries;
+    try {
+      const [list, stat] = await Promise.all([
+        fs.promises.readdir(lib.path, { withFileTypes: true }), fs.promises.stat(lib.path)
+      ]);
+      entries = list;
+      parts.push([lib.path, list.length, stat.mtimeMs]);
+    } catch { parts.push([lib.path, 'unavailable']); continue; }
+    const dirs = entries.filter(e => e.isDirectory()).map(e => e.name).sort();
+    for (let i = 0; i < dirs.length; i += 32) {
+      parts.push(...await Promise.all(dirs.slice(i, i + 32).map(async name => {
+        const stat = await fs.promises.stat(path.join(lib.path, name)).catch(() => null);
+        return [name, stat?.mtimeMs];
+      })));
+    }
+  }
+  return JSON.stringify(parts);
 }
 
-async function runScan() {
-  const now = Date.now();
+function invalidateScan() {
+  _scanGeneration++;
+  _nextProbe = 0;
+  _scanTime = 0;
+  _libsStamp = null;
+}
+
+async function runScan(stamp, generation) {
   const libs = readLibs();
   let all = [];
   for (const lib of libs) {
@@ -293,35 +344,52 @@ async function runScan() {
       : (['pdf', 'cbz', 'cbr'].includes(c.ext) ? 'comic' : 'novel');
   }
 
+  if (generation !== _scanGeneration) return;
   const prevIds = _scanCache ? new Set(_scanCache.map(c => c.id)) : new Set();
   const freshComics = all.filter(c => !prevIds.has(c.id));
   if (freshComics.length > 0) {
     prewarm(freshComics).catch(e => console.error('[prewarm]', e && e.message));
   }
 
-// ETag derives from content (id+mtime+size), not wall-clock: unchanged libraries keep their ETag.
+// Sidecar-only edits must also invalidate the catalog and recommendation index.
   const ver = crypto.createHash('md5');
-  for (const c of all) ver.update(c.id + ':' + c.mtime + ':' + c.size + ';');
+  for (const c of all) ver.update(JSON.stringify(c));
   _scanVersion = ver.digest('hex').slice(0, 12);
 
   _scanCache = all;
   _scanMap = null;
-  _scanTime = now;
-  return all;
+  _libSkeletonCache.clear();
+  _scanTime = Date.now();
+  // Use the pre-scan stamp so a change during enumeration triggers another scan.
+  _libsStamp = stamp;
 }
 
 async function scanAllLibs(force = false) {
-  const now = Date.now();
-  if (!force && _scanCache && (now - _scanTime) < SCAN_CACHE_TTL) return _scanCache;
-
   if (_scanPromise) {
-// Non-forced refresh reuses the in-flight scan; a forced refresh waits and rescans so deletions take effect.
-    if (!force) return _scanPromise;
-    try { await _scanPromise; } catch (e) {  }
+    if (!force || _forceScanning) return _scanPromise;
+    await _scanPromise;
+    return scanAllLibs(true);
   }
+  if (!force && _scanCache && Date.now() < _nextProbe) return _scanCache;
 
-  if (_scanPromise) return _scanPromise;
-  _scanPromise = runScan().finally(() => { _scanPromise = null; });
+  _forceScanning = force;
+  _scanPromise = (async () => {
+    let generation;
+    do {
+      generation = _scanGeneration;
+      const stamp = await computeLibsStamp();
+      if (force || !_scanCache || stamp !== _libsStamp) {
+        await runScan(stamp, generation);
+      } else if (Date.now() - _scanTime >= SCAN_CACHE_TTL && !_bgScanPromise) {
+        // Stale-while-revalidate: refresh in background without blocking the caller when stamp matches.
+        _bgScanPromise = runScan(stamp, generation)
+          .catch(err => console.error('[scan-bg]', err && err.message))
+          .finally(() => { _bgScanPromise = null; });
+      }
+    } while (generation !== _scanGeneration);
+    _nextProbe = Date.now() + STAMP_INTERVAL;
+    return _scanCache;
+  })().finally(() => { _scanPromise = null; _forceScanning = false; });
   return _scanPromise;
 }
 
@@ -338,6 +406,12 @@ async function findComic(id) {
   return (await getComicMap())[id] || null;
 }
 
+// Never let a NAS absolute path reach the browser.
+function stripComicPath(c) {
+  const { path: _p, ...rest } = c;
+  return rest;
+}
+
 app.get('/api/continue', authMiddleware, async (req, res) => {
   const items = getContinueReading(req.user.username);
   const comicMap = await getComicMap();
@@ -349,7 +423,7 @@ app.get('/api/continue', authMiddleware, async (req, res) => {
       if (!comic) {
         return { id: item.id, name: item.name || '已删除的漫画', missing: true, progress: item, hasCover: false };
       }
-      return { ...comic, progress: item, hasCover: hasCover(item.id, comic.path) };
+      return { ...stripComicPath(comic), progress: item, hasCover: hasCover(item.id, comic.path), coverV: coverVersion(item.id, comic.path) };
     });
 
   res.json(result);
@@ -366,7 +440,7 @@ app.get('/api/bookmarks', authMiddleware, async (req, res) => {
       if (!comic) {
         return { id: item.id, name: item.name || '已删除的漫画', missing: true, progress: { page: 0, bookmarked: true }, hasCover: false };
       }
-      return { ...comic, progress: { page: 0, bookmarked: true }, hasCover: hasCover(item.id, comic.path) };
+      return { ...stripComicPath(comic), progress: { page: 0, bookmarked: true }, hasCover: hasCover(item.id, comic.path), coverV: coverVersion(item.id, comic.path) };
     });
 
   res.json(result);
@@ -376,6 +450,8 @@ app.get('/api/search', authMiddleware, async (req, res) => {
   const q = (req.query.q || '').toLowerCase().trim();
   if (!q) return res.json([]);
 
+  const limit = Math.min(300, Math.max(1, parseInt(req.query.limit, 10) || 120));
+  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const comics = await scanAllLibs();
   const results = comics.filter(c =>
     c.name.toLowerCase().includes(q) ||
@@ -386,10 +462,11 @@ app.get('/api/search', authMiddleware, async (req, res) => {
   );
 
   const progress = getUserProgress(req.user.username);
-  res.json(results.map(c => ({
-    ...c,
+  res.json(results.slice(offset, offset + limit).map(c => ({
+    ...stripComicPath(c),
     progress: progress[c.id] || null,
-    hasCover: hasCover(c.id, c.path)
+    hasCover: hasCover(c.id, c.path),
+    coverV: coverVersion(c.id, c.path)
   })));
 });
 
@@ -413,7 +490,7 @@ app.get('/api/comic/:id/info', authMiddleware, async (req, res) => {
   }
 
   res.json({
-    ...comic,
+    ...stripComicPath(comic),
     pageCount,
     progress: progress[comic.id] || null
   });
@@ -582,7 +659,7 @@ app.get('/api/comic/:id/cover', authMiddleware, async (req, res) => {
     if (coverPath && fs.existsSync(coverPath)) {
 // res.sendFile handles content-type, ETag/304 and Range for us.
       return res.sendFile(coverPath, {
-        maxAge: 31536000,
+        maxAge: '365d',
         immutable: true,
         acceptRanges: true
       }, (err) => {
@@ -611,7 +688,7 @@ app.post('/api/comic/:id/cover', authMiddleware, async (req, res) => {
 });
 
 app.post('/api/comic/:id/progress', authMiddleware, async (req, res) => {
-  const { page, totalPages } = req.body || {};
+  const { page, totalPages, seconds } = req.body || {};
   if (page === undefined) return res.status(400).json({ error: '缺少 page 参数' });
   const pageNum = Number(page);
   if (!Number.isFinite(pageNum) || pageNum < 0) {
@@ -621,7 +698,7 @@ app.post('/api/comic/:id/progress', authMiddleware, async (req, res) => {
   const comic = await findComic(req.params.id);
   if (!comic) { return res.status(404).json({ error: '漫画不存在' }); }
 
-  const result = saveProgress(req.user.username, req.params.id, pageNum, Number(totalPages) || 0, comic.name);
+  const result = saveProgress(req.user.username, req.params.id, pageNum, Number(totalPages) || 0, comic.name, Number(seconds) || 0);
   res.json(result);
 });
 
@@ -789,8 +866,6 @@ app.delete('/api/comic/:id', authMiddleware, adminOnly, async (req, res) => {
   res.json({ success: true, deleted: comic.name, impact });
 });
 
-const { listUsers } = require('./lib/auth');
-
 app.get('/api/admin/users', authMiddleware, adminOnly, async (req, res) => {
   res.json(listUsers());
 });
@@ -809,7 +884,6 @@ app.get('/api/admin/audit', authMiddleware, adminOnly, async (req, res) => {
 app.post('/api/admin/users', authMiddleware, adminOnly, async (req, res) => {
   const { username, password } = req.body || {};
   if (!username || !password) return res.status(400).json({ error: '缺少用户名或密码' });
-  const { addUser } = require('./lib/auth');
   const result = addUser(username, password);
   audit.record({
     user: req.user.username, ip: audit.clientIp(req), action: 'add-user',
@@ -847,6 +921,87 @@ app.put('/api/admin/users/:username/password', authMiddleware, adminOnly, async 
   });
   if (!result.success) return res.status(400).json({ error: result.error });
   res.json({ success: true });
+});
+
+// ── 疑似重复 ──────────────────────────────────────────────────────────
+//
+// 只做「元数据级」判定，不读文件内容，所以一次请求就能扫完全库：
+//   L1  同扩展名 + 同字节数 + 同页数        —— 基本就是同一个文件下了两遍
+//   L2  标题归一化后完全一致、但文件不同    —— 同一本书的不同副本/不同打包
+// 只给出候选，删除由人确认。
+function findDuplicateGroups(books) {
+  const groups = [];
+  const pushGroup = (reason, key, items) => {
+    if (items.length < 2) return;
+    groups.push({
+      reason,
+      key,
+      count: items.length,
+      items: items.map(b => ({
+        id: b.id, name: b.name, ext: b.ext, size: b.size,
+        pageCount: b.pageCount || 0, mtime: b.mtime, series: b.series || '',
+        authors: (b.authors || []).slice(0, 3),
+      })),
+    });
+  };
+
+  // L1：字节级同尺寸 + 同页数
+  const bySize = new Map();
+  for (const b of books) {
+    if (!b.size || b.size < 4096) continue;
+    const key = `${b.ext}|${b.size}|${b.pageCount || 0}`;
+    let arr = bySize.get(key);
+    if (!arr) bySize.set(key, arr = []);
+    arr.push(b);
+  }
+  for (const [key, arr] of bySize) pushGroup('same-bytes', key, arr);
+
+  // L2：标题归一化一致（已经进了 L1 的组不再重复报）
+  const l1Ids = new Set();
+  for (const g of groups) for (const it of g.items) l1Ids.add(it.id);
+  const byTitle = new Map();
+  // 带卷号标记的（差分13 / 第5話 / vol.3）是同一部作品的不同卷，不是重复。
+  // 不做这层排除，13 个差分会挤成一组假的「重复」。
+  const CHAPTERY = /差分\s*\d|第\s*\d+\s*[話话章回集]|vol\.?\s*\d/i;
+  // 已经归到同一系列、且该系列不止一本的，是连载的章 / 多卷，不是重复。
+  // （「异世界贤者的转生无双」31 本曾被误判成一组重复，就是漏了这条。）
+  const seriesSize = new Map();
+  for (const b of books) {
+    const sKey = String(b.series || '');
+    if (!sKey) continue;
+    seriesSize.set(sKey, (seriesSize.get(sKey) || 0) + 1);
+  }
+  for (const b of books) {
+    if (l1Ids.has(b.id)) continue;
+    if (CHAPTERY.test(String(b.name || ''))) continue;
+    if ((seriesSize.get(String(b.series || '')) || 0) > 1) continue;
+    const core = seriesCore(b.name || '') || b.name || '';
+    const key = normalizeSeries(core);
+    if (!key || key.length < 4) continue;
+    let arr = byTitle.get(key);
+    if (!arr) byTitle.set(key, arr = []);
+    arr.push(b);
+  }
+  for (const [key, arr] of byTitle) pushGroup('same-title', key, arr);
+
+  groups.sort((a, b) => b.count - a.count || (a.reason < b.reason ? -1 : 1));
+  return groups;
+}
+
+app.get('/api/duplicates', authMiddleware, adminOnly, async (req, res) => {
+  try {
+    const books = await scanAllLibs(false);
+    const groups = findDuplicateGroups(books);
+    const total = groups.reduce((n, g) => n + g.count, 0);
+    res.json({
+      groups,
+      groupCount: groups.length,
+      itemCount: total,
+      scanned: books.length,
+    });
+  } catch (err) {
+    res.status(500).json({ error: '扫描失败：' + (err.message || err) });
+  }
 });
 
 app.get('/api/admin/orphans', authMiddleware, adminOnly, async (req, res) => {
@@ -986,48 +1141,29 @@ app.get('/api/library', authMiddleware, async (req, res) => {
   try {
     const typeFilter = req.query.type;
     const forceRefresh = req.query.refresh === '1';
+    const isSlim = req.query.slim === '1';
+    const limit = parseInt(req.query.limit, 10);
+    const hasLimit = Number.isInteger(limit) && limit > 0;
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
     const allComics = await scanAllLibs(forceRefresh);
 
     const progress = getUserProgress(req.user.username);
 
-    const progHash = crypto.createHash('md5').update(JSON.stringify(progress)).digest('hex').slice(0, 10);
+    // Slim mode is the same for every user, so its key deliberately excludes userKey/progHash.
+    let etag;
+    if (isSlim) {
+      etag = `W/"lib-slim-${_scanVersion}-${typeFilter || 'all'}-${allComics.length}${hasLimit ? `-${offset}-${limit}` : ''}"`;
+    } else {
+      const progHash = crypto.createHash('md5').update(JSON.stringify(progress)).digest('hex').slice(0, 10);
 // Hash the username: non-ASCII names cannot go into a header value, and this keeps the cache key per user.
-    const userKey = crypto.createHash('sha1').update(req.user.username).digest('hex').slice(0, 8);
-    const etag = `W/"lib-${_scanVersion}-${userKey}-${typeFilter || 'all'}-${allComics.length}-${progHash}"`;
-    res.set('Cache-Control', 'no-cache');
-    res.set('Vary', 'Authorization');
+      const userKey = crypto.createHash('sha1').update(req.user.username).digest('hex').slice(0, 8);
+      etag = `W/"lib-${_scanVersion}-${userKey}-${typeFilter || 'all'}-${allComics.length}-${progHash}"`;
+    }
+    res.set('Cache-Control', 'private, no-cache');
+    res.vary('Authorization');
+    res.vary('Cookie');
     res.set('ETag', etag);
     if (req.headers['if-none-match'] === etag) return res.status(304).end();
-
-    const filtered = typeFilter ? allComics.filter(c => c.type === typeFilter) : allComics;
-    const bookmarks = new Set(Object.entries(progress).filter(([, v]) => v && v.bookmarked).map(([id]) => id));
-
-    const decorate = c => ({
-      id: c.id,
-      name: c.name,
-      ext: c.ext,
-      series: c.series,
-      type: c.type,
-      tags: c.tags || [],
-      authors: c.authors || [],
-      source: c.source || '',
-      sourceId: c.sourceId || '',
-      size: c.size,
-      pageCount: c.pageCount,
-      mtime: c.mtime,
-      isTranslated: !!c.isTranslated,
-      hasCover: hasCover(c.id, c.path),
-      progress: progress[c.id] || null,
-      bookmarked: bookmarks.has(c.id)
-    });
-
-    const enriched = filtered.map(decorate);
-    const seriesMap = {};
-    for (const c of enriched) {
-      if (!seriesMap[c.series]) seriesMap[c.series] = [];
-      seriesMap[c.series].push(c);
-    }
-    const seriesList = Object.entries(seriesMap).map(([name, items]) => ({ name, count: items.length, items }));
 
     const dayKeyOf = d => {
       const dt = new Date(d);
@@ -1037,38 +1173,245 @@ app.get('/api/library', authMiddleware, async (req, res) => {
       const dnum = String(dt.getDate()).padStart(2, '0');
       return `${y}-${m}-${dnum}`;
     };
-    const byDay = {};
-    for (const c of filtered) {
-      const k = dayKeyOf(c.mtime);
-      if (!k) continue;
-      (byDay[k] = byDay[k] || []).push(c);
-    }
     const todayKey = dayKeyOf(new Date());
-    let recentKey = todayKey;
-    if (!byDay[recentKey] || byDay[recentKey].length === 0) {
-      const descKeys = Object.keys(byDay).sort((a, b) => (a < b ? 1 : -1));
-      recentKey = descKeys.find(k => byDay[k].length > 0) || recentKey;
-    }
-    const recent = (byDay[recentKey] || [])
-      .sort((a, b) => new Date(b.mtime) - new Date(a.mtime))
-      .slice(0, 100)
-      .map(decorate);
-    const recentLabel = recentKey === todayKey
-      ? `今日添加 (${byDay[recentKey] ? byDay[recentKey].length : 0} 本)`
-      : `最近添加 (${recentKey} 添加${byDay[recentKey] ? ' ' + byDay[recentKey].length + ' 本' : ''})`;
+    const skelKey = `${_scanVersion}:${typeFilter || 'all'}:${todayKey}`;
+    let skel = _libSkeletonCache.get(skelKey);
 
-    res.json({
-      series: seriesList,
-      total: enriched.length,
-      recent,
-      recentLabel,
-      types: {
-        comic: allComics.filter(c => c.type === 'comic').length,
-        novel: allComics.filter(c => c.type === 'novel').length
+    if (!skel) {
+      const filtered = typeFilter ? allComics.filter(c => c.type === typeFilter) : allComics;
+      const baseDecorate = c => ({
+        id: c.id,
+        _path: c.path,
+        name: c.name,
+        // 选集里只显示「与同系列其它卷不同的那部分」，否则 13 行一模一样的汉化组前缀。
+        label: chapterLabel(c.name, c.series),
+        // 第三轮合并出的合集里，这一本在系列中的卷号（'3'、'6.5'、'II'），可能为空。
+        volumeNo: c.volumeNo || '',
+        ext: c.ext,
+        series: c.series,
+        type: c.type,
+        tags: c.tags || [],
+        authors: c.authors || [],
+        artists: c.artists || [],
+        source: c.source || '',
+        sourceId: c.sourceId || '',
+        size: c.size,
+        pageCount: c.pageCount,
+        mtime: c.mtime,
+        isTranslated: !!c.isTranslated
+      });
+
+      const enriched = filtered.map(baseDecorate);
+      const seriesMap = Object.create(null);
+      for (const c of enriched) {
+        if (!seriesMap[c.series]) seriesMap[c.series] = [];
+        seriesMap[c.series].push(c);
       }
-    });
+
+      const isChapterish = items => items.some(it =>
+        /第\s*\d+\s*[話话章回集]|差分\s*\d|r-?18\s*差分/i.test(String(it.label || '')));
+
+      const volNoOf = (it, idx) => {
+        const lab = String(it.label || '').trim();
+        if (/^\d+(\.\d+)?$/.test(lab)) return lab;
+        const base = String(it.name || '').replace(/_\d{6,7}\s*$/, '').trim();
+        const tail = base.match(/(\d{1,3}(?:\.\d+)?)\s*[)\]）】]?\s*$/);
+        if (tail) return tail[1];
+        return String(idx + 1);
+      };
+
+      const knownStems = new Set(Object.keys(seriesMap).map(n =>
+        String(seriesCore(n) || n).replace(/[\s。.、,，]+$/, '').trim()));
+
+      const buildFamilies = () => {
+        const familyMap = new Map();
+        for (const [name, items] of Object.entries(seriesMap)) {
+          const chaptered = items.length > 8 || /第\s*\d+\s*[話话章回集]|差分\s*\d|_\d{6,7}$/.test(name);
+          const split = splitSeriesVolume(name, knownStems);
+          const stem = split.stem || name;
+          const key = normalizeSeries(stem) || name;
+          // Reuse series-level split.vol instead of re-running splitSeriesVolume(name, knownStems) per book.
+          const vols = chaptered
+            ? items.map(() => '')
+            : (split.vol
+              ? items.map(() => split.vol)
+              : items.map(it => splitSeriesVolume(it.name || '', knownStems).vol || ''));
+          let fam = familyMap.get(key);
+          if (!fam) familyMap.set(key, fam = { stem, members: [] });
+          fam.members.push({ name, items, vols, chaptered });
+        }
+        return familyMap;
+      };
+
+      let familyMap = buildFamilies();
+      for (const fam of familyMap.values()) {
+        if (fam.stem.length >= 4) knownStems.add(fam.stem);
+      }
+      familyMap = buildFamilies();
+
+      const mergedSeries = [];
+      for (const fam of familyMap.values()) {
+        const chaptered = fam.members.some(m => m.chaptered);
+        const hasVol = fam.members.some(m => m.vols.some(v => v));
+        if (fam.members.length < 2 || chaptered || !hasVol) {
+          for (const m of fam.members) mergedSeries.push({ name: m.name, items: m.items });
+          continue;
+        }
+        const items = [];
+        for (const m of fam.members) {
+          m.items.forEach((it, idx) => items.push({ ...it, volumeNo: m.vols[idx] || '' }));
+        }
+        mergedSeries.push({ name: fam.stem, items });
+      }
+
+      const byVol = (a, b) =>
+        String(a.volumeNo || '').localeCompare(String(b.volumeNo || ''), 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+
+      const seriesList = mergedSeries.map(({ name, items }) => {
+        if (items.length < 2) return { name, count: items.length, items };
+        if (items.some(it => it.volumeNo)) {
+          const ordered = items.slice().sort(byVol);
+          const seen = new Map();
+          for (const it of ordered) {
+            let label = `${name} ${it.volumeNo}`.trim();
+            const dup = seen.get(label) || 0;
+            seen.set(label, dup + 1);
+            if (dup > 0) {
+              const m = String(it.name || '').match(/[[［【(]([^[\]［］【】]*?(?:汉化|漢化|翻译|翻譯|字幕|组|組)[^[\]［］【】]*?)[\]］】)]/);
+              label += m ? ' · ' + m[1].replace(/\s+/g, ' ').trim() : ` (${dup + 1})`;
+            }
+            it.label = label;
+          }
+          return { name, count: ordered.length, items: ordered };
+        }
+        if (isChapterish(items)) return { name, count: items.length, items };
+        const ordered = items.slice().sort((a, b) =>
+          String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN', { numeric: true, sensitivity: 'base' }));
+        ordered.forEach((it, i) => { it.label = `${name} ${volNoOf(it, i)}`; });
+        return { name, count: ordered.length, items: ordered };
+      });
+
+      const byDay = {};
+      for (const c of enriched) {
+        const k = dayKeyOf(c.mtime);
+        if (!k) continue;
+        (byDay[k] = byDay[k] || []).push(c);
+      }
+      let recentKey = todayKey;
+      if (!byDay[recentKey] || byDay[recentKey].length === 0) {
+        const descKeys = Object.keys(byDay).sort((a, b) => (a < b ? 1 : -1));
+        recentKey = descKeys.find(k => byDay[k].length > 0) || recentKey;
+      }
+      const recent = (byDay[recentKey] || [])
+        .sort((a, b) => new Date(b.mtime) - new Date(a.mtime))
+        .slice(0, 100)
+        .map(c => ({ ...c, seriesCount: (seriesMap[c.series] || []).length || 1 }));
+      const recentLabel = recentKey === todayKey
+        ? `今日添加 (${byDay[recentKey] ? byDay[recentKey].length : 0} 本)`
+        : `最近添加 (${recentKey} 添加${byDay[recentKey] ? ' ' + byDay[recentKey].length + ' 本' : ''})`;
+
+      let comicCount = 0, novelCount = 0;
+      for (const c of allComics) {
+        if (c.type === 'comic') comicCount++;
+        else if (c.type === 'novel') novelCount++;
+      }
+
+      skel = {
+        seriesList,
+        total: enriched.length,
+        recent,
+        recentLabel,
+        types: { comic: comicCount, novel: novelCount }
+      };
+      if (_libSkeletonCache.size >= 6) _libSkeletonCache.clear();
+      _libSkeletonCache.set(skelKey, skel);
+    }
+
+    // Slim entries only strip the NAS path; per-user progress/bookmarks come from /api/progress-summary.
+    const slimFields = it => {
+      const { _path, ...rest } = it;
+      return {
+        ...rest,
+        hasCover: hasCover(it.id, _path),
+        coverV: coverVersion(it.id, _path)
+      };
+    };
+
+    const withUserFields = it => {
+      const { _path, ...rest } = it;
+      const p = progress[it.id] || null;
+      return {
+        ...rest,
+        hasCover: hasCover(it.id, _path),
+        coverV: coverVersion(it.id, _path),
+        progress: p,
+        bookmarked: !!p?.bookmarked
+      };
+    };
+
+    const decorate = isSlim ? slimFields : withUserFields;
+    const seriesSource = hasLimit ? skel.seriesList.slice(offset, offset + limit) : skel.seriesList;
+    const payload = {
+      series: seriesSource.map(s => ({
+        name: s.name,
+        count: s.count,
+        items: s.items.map(decorate)
+      })),
+      total: skel.total,
+      recent: skel.recent.map(decorate),
+      recentLabel: skel.recentLabel,
+      version: _scanVersion,
+      types: skel.types
+    };
+    if (hasLimit) {
+      payload.totalSeries = skel.seriesList.length;
+      payload.offset = offset;
+      payload.limit = limit;
+      payload.hasMore = offset + limit < skel.seriesList.length;
+    }
+    res.json(payload);
   } catch (err) {
     console.error('[library]', err);
+    res.status(500).json({ error: '扫描失败' });
+  }
+});
+
+// Only ordered IDs cross the wire. The page already has the catalog cards.
+async function serveRecommendations(req, res, next) {
+  const scope = req.query.scope ?? 'all';
+  if (!['comic', 'novel', 'all'].includes(scope)) return res.status(400).json({ error: '推荐范围无效' });
+  const after = req.method === 'POST' ? req.body?.after : undefined;
+  if (req.method === 'POST' && (typeof after !== 'string' || after.length !== 36)) {
+    return res.status(400).json({ error: '缺少有效的推荐批次' });
+  }
+  try {
+    const books = await scanAllLibs();
+    const userKey = crypto.createHash('sha256').update(req.user.username).digest('hex');
+    const store = getStore(path.join(DATA_DIR, 'recommendations', userKey + '.json'), {});
+    const { history, ...batch } = recommend({
+      books, scope, catalogVersion: _scanVersion, history: store.read()[scope], after,
+      progress: getUserProgress(req.user.username),
+      likes: likesStore.read()[req.user.username] || [],
+      views: viewsStore.read()
+    });
+    if (history) store.update(state => { state[scope] = history; });
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ ...batch, version: _scanVersion });
+  } catch (err) { next(err); }
+}
+
+app.get('/api/recommendations', authMiddleware, serveRecommendations);
+app.post('/api/recommendations/shuffle', authMiddleware, serveRecommendations);
+
+// Cheap change probe: same scan path (so the library stamp is honoured) but no payload.
+// The client polls this instead of pulling 1.3MB to find out nothing changed.
+app.get('/api/library/version', authMiddleware, async (req, res) => {
+  try {
+    const list = await scanAllLibs();
+    res.set('Cache-Control', 'no-store');
+    res.json({ version: _scanVersion, total: list.length });
+  } catch (err) {
+    console.error('[library/version]', err.message);
     res.status(500).json({ error: '扫描失败' });
   }
 });
@@ -1096,7 +1439,7 @@ app.get('/api/shelves', authMiddleware, async (req, res) => {
     previews: s.items.slice(0, 4)
       .map(id => comicMap[id])
       .filter(Boolean)
-      .map(c => ({ id: c.id, name: c.name, hasCover: hasCover(c.id, c.path) }))
+      .map(c => ({ id: c.id, name: c.name, hasCover: hasCover(c.id, c.path), coverV: coverVersion(c.id, c.path) }))
   })));
 });
 
@@ -1143,15 +1486,63 @@ app.get('/api/shelves/:id', authMiddleware, async (req, res) => {
   const progress = getUserProgress(req.user.username);
   res.json({
     ...shelf,
-    items: items.map(c => ({ ...c, progress: progress[c.id] || null, hasCover: hasCover(c.id, c.path) }))
+    items: items.map(c => ({ ...c, progress: progress[c.id] || null, hasCover: hasCover(c.id, c.path), coverV: coverVersion(c.id, c.path) }))
   });
 });
 
 const viewsStore = getStore(path.join(DATA_DIR, 'views.json'), {});
+
+// 下载清单按账号存在服务端：换设备也能接着用。前端 localStorage 只作离线缓存。
+const queuesDir = path.join(DATA_DIR, 'queues');
+function queueUserFile(username) {
+  const key = crypto.createHash('sha256').update(String(username)).digest('hex').slice(0, 32);
+  return path.join(queuesDir, key + '.json');
+}
+function queueStore(username) {
+  return getStore(queueUserFile(username), []);
+}
+function readUserQueue(username) {
+  const v = queueStore(username).read();
+  return Array.isArray(v) ? v : [];
+}
+function writeUserQueue(username, items) {
+  try {
+    queueStore(username).set(items);
+    return true;
+  } catch (e) {
+    console.error('[queue] write failed:', e.message);
+    return false;
+  }
+}
+
+app.get('/api/queue', authMiddleware, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ items: readUserQueue(req.user.username) });
+});
+
+app.put('/api/queue', authMiddleware, (req, res) => {
+  const raw = Array.isArray(req.body?.items) ? req.body.items : null;
+  if (!raw) return res.status(400).json({ error: '缺少 items' });
+  // 只保留算法需要的字段，顺便挡住超大 payload。
+  const items = raw.slice(0, 500).map(x => ({
+    key: String(x?.key || '').slice(0, 200),
+    id: String(x?.id || '').slice(0, 100),
+    title: String(x?.title || '').slice(0, 300),
+    source: String(x?.source || '').slice(0, 60),
+    cover: String(x?.cover || '').slice(0, 500),
+    addedAt: Number(x?.addedAt) || Date.now()
+  })).filter(x => x.key && x.id);
+  if (!writeUserQueue(req.user.username, items)) {
+    return res.status(500).json({ error: '清单保存失败' });
+  }
+  res.json({ ok: true, count: items.length });
+});
 const likesStore = getStore(path.join(DATA_DIR, 'likes.json'), {});
 
 app.post('/api/comic/:id/view', authMiddleware, async (req, res) => {
   const id = req.params.id;
+  const comic = await findComic(id);
+  if (!comic) return res.status(404).json({ error: '漫画不存在' });
   let count = 0;
   viewsStore.update(views => {
     if (!views[id]) views[id] = { count: 0, firstView: new Date().toISOString(), lastView: null };
@@ -1192,13 +1583,15 @@ app.get('/api/likes', authMiddleware, async (req, res) => {
 const commentsDir = path.join(DATA_DIR, 'comments');
 function commentsStore(id) {
   const safe = String(id).replace(/[^\w.-]/g, '_').slice(0, 128);
-  return getStore(path.join(commentsDir, `${safe}.json`), []);
+  return getStore(path.join(commentsDir, `${safe}.json`), [], { evictable: true });
 }
 app.get('/api/comic/:id/comments', authMiddleware, async (req, res) => {
   const list = commentsStore(req.params.id).read();
   res.json(Array.isArray(list) ? list : []);
 });
 app.post('/api/comic/:id/comments', authMiddleware, async (req, res) => {
+  const comic = await findComic(req.params.id);
+  if (!comic) return res.status(404).json({ error: '漫画不存在' });
   const { name, text } = req.body || {};
   const t = String(text || '').trim();
   if (!t) return res.status(400).json({ error: '评论内容不能为空' });
@@ -1219,13 +1612,15 @@ const annotationsDir = path.join(DATA_DIR, 'annotations');
 const ANNOT_COLORS = ['yellow', 'green', 'blue', 'pink'];
 function annotationsStore(id) {
   const safe = String(id).replace(/[^\w.-]/g, '_').slice(0, 128);
-  return getStore(path.join(annotationsDir, `${safe}.json`), []);
+  return getStore(path.join(annotationsDir, `${safe}.json`), [], { evictable: true });
 }
 app.get('/api/comic/:id/annotations', authMiddleware, async (req, res) => {
   const list = annotationsStore(req.params.id).read();
   res.json(Array.isArray(list) ? list : []);
 });
 app.post('/api/comic/:id/annotations', authMiddleware, async (req, res) => {
+  const comic = await findComic(req.params.id);
+  if (!comic) return res.status(404).json({ error: '漫画不存在' });
   const b = req.body || {};
   const text = String(b.text || '').trim();
   if (!text) return res.status(400).json({ error: '批注原文不能为空' });
@@ -1273,7 +1668,7 @@ app.delete('/api/comic/:id/annotations/:aid', authMiddleware, async (req, res) =
 const summariesDir = path.join(DATA_DIR, 'summaries');
 function summariesStore(id) {
   const safe = String(id).replace(/[^\w.-]/g, '_').slice(0, 128);
-  return getStore(path.join(summariesDir, `${safe}.json`), {});
+  return getStore(path.join(summariesDir, `${safe}.json`), {}, { evictable: true });
 }
 app.get('/api/comic/:id/summary', authMiddleware, async (req, res) => {
   const all = summariesStore(req.params.id).read();
@@ -1286,6 +1681,8 @@ app.get('/api/comic/:id/summary/:chapter', authMiddleware, async (req, res) => {
   res.json(one);
 });
 app.put('/api/comic/:id/summary/:chapter', authMiddleware, adminOnly, async (req, res) => {
+  const comic = await findComic(req.params.id);
+  if (!comic) return res.status(404).json({ error: '漫画不存在' });
   const store = summariesStore(req.params.id);
   const key = String(req.params.chapter);
   store.update(obj => { obj[key] = req.body; });
@@ -1374,7 +1771,11 @@ app.get('/api/online/img', authMiddleware, async (req, res) => {
   try {
     const r = await getOnlineImage(url);
     if (r.error) return res.status(400).json({ error: r.error });
-    res.set('Content-Type', r.contentType);
+    const SAFE_IMAGE_TYPE = /^image\/(jpeg|png|webp|gif|avif)$/i;
+    const type = SAFE_IMAGE_TYPE.test(String(r.contentType || '')) ? r.contentType : 'application/octet-stream';
+    res.set('Content-Type', type);
+    res.set('X-Content-Type-Options', 'nosniff');
+    if (!SAFE_IMAGE_TYPE.test(type)) res.set('Content-Disposition', 'attachment');
     res.set('Cache-Control', 'public, max-age=86400');
     res.send(r.buffer);
   } catch (err) {
@@ -1431,12 +1832,110 @@ app.post('/api/online/download', authMiddleware, async (req, res) => {
     detail: `${albumTitle} × ${episodes.length} 话（${srcKey || onlineSources.getActiveName() || 'source'}）`,
     result: 'ok',
   });
-  res.json({ ok: true, jobId: started.job.id, targetDir: ONLINE_DL_DIR });
+  res.json({ ok: true, jobId: started.job.id, status: started.job.status, targetDir: ONLINE_DL_DIR });
+});
+
+app.post('/api/online/download/batch', authMiddleware, (req, res) => {
+  const rawItems = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  if (!rawItems.length) return res.status(400).json({ error: '缺少待下载清单 items' });
+  const items = rawItems.slice(0, 50);
+
+  const activeNow = listActiveJobs({});
+  const activeKeys = new Set(activeNow.map(j => `${j.sourceKey}:${j.sourceId}`).filter(k => !k.endsWith(':')));
+  const created = [];
+  const skipped = [];
+
+  for (const raw of items) {
+    const id = String((raw && raw.id) || '').trim();
+    const srcKey = String((raw && raw.source) || '').trim();
+    const effectiveSourceKey = srcKey || onlineSources.getActiveName() || '';
+    const title = String((raw && raw.title) || '').trim() || id;
+    const itemKey = String((raw && raw.key) || '').trim();
+    const cover = String((raw && raw.cover) || '').trim();
+    if (!id) {
+      skipped.push({ title: title || 'unknown', reason: '缺少漫画 ID' });
+      continue;
+    }
+    const source = onlineSources.getSource(srcKey) || onlineSources.getActiveSource();
+    if (!source) {
+      skipped.push({ id, title, reason: '在线源未启用' });
+      continue;
+    }
+    const dupKey = `${effectiveSourceKey}:${id}`;
+    if (activeKeys.has(dupKey)) {
+      skipped.push({ id, title, reason: '已在下载队列中' });
+      continue;
+    }
+    activeKeys.add(dupKey);
+
+    const started = startDownload({
+      source,
+      sourceKey: effectiveSourceKey,
+      sourceId: id,
+      albumTitle: title,
+      cover,
+      targetDir: ONLINE_DL_DIR,
+      user: req.user.username,
+      ip: audit.clientIp(req),
+      resolveEpisodes: async () => {
+        const album = await source.album(id);
+        if (!album) throw new Error('无法获取漫画详情');
+        const chaps = (Array.isArray(album.chapters) && album.chapters.length)
+          ? album.chapters
+          : (Array.isArray(album.episodes) && album.episodes.length ? album.episodes : []);
+        const episodes = chaps.length
+          ? chaps.slice(0, ONLINE_DL_MAX_EPISODES).map(c => ({ id: String(c.id), title: String(c.title || '') }))
+          : [{ id: String(album.id || id), title: '' }];
+        return {
+          episodes,
+          albumTitle: album.title || title || id,
+          authors: (album.tags && album.tags.author) || (album.author ? [album.author] : []),
+          tags: (album.tags && album.tags.tags) || [],
+        };
+      },
+      onImported: () => { try { invalidateScan(); } catch (e) {} },
+      onDone: () => {
+        if (!itemKey) return;
+        try {
+          const cur = readUserQueue(req.user.username);
+          const next = cur.filter(x => x.key !== itemKey);
+          if (next.length !== cur.length) writeUserQueue(req.user.username, next);
+        } catch (e) {}
+      },
+    });
+    if (started.error) {
+      skipped.push({ id, title, reason: started.error });
+    } else {
+      created.push(started.job);
+    }
+  }
+
+  audit.record({
+    user: req.user.username,
+    ip: audit.clientIp(req),
+    action: 'online-download',
+    detail: `批量入队 ${created.length} 本` + (skipped.length ? `（跳过 ${skipped.length} 本）` : ''),
+    result: created.length ? 'ok' : 'fail',
+  });
+  res.json({ ok: true, queued: created.length, jobs: created.map(publicJob), skipped });
 });
 
 // Must be registered before /:jobId, otherwise that route swallows it.
 app.get('/api/online/downloads', authMiddleware, (req, res) => {
-  res.json(listHistory({ limit: req.query.limit, offset: req.query.offset }));
+  res.set('Cache-Control', 'no-store');
+  const allUsers = (req.user.role === 'admin' && req.query.scope === 'all');
+  const userFilter = allUsers ? '' : req.user.username;
+  const active = listActiveJobs({ user: userFilter });
+  res.json({ active, ...listHistory({ limit: req.query.limit, offset: req.query.offset, user: userFilter }) });
+});
+
+app.post('/api/online/download/:jobId/cancel', authMiddleware, (req, res) => {
+  const result = cancelJob(req.params.jobId, {
+    user: req.user.username,
+    isAdmin: req.user.role === 'admin',
+  });
+  if (result.error) return res.status(result.code || 400).json({ error: result.error });
+  res.json(result);
 });
 
 app.get('/api/online/download/:jobId', authMiddleware, (req, res) => {
@@ -1464,16 +1963,22 @@ function saveAstrbotConfig(cfg) {
 function safeParse(s) {
   try { return JSON.parse(s); } catch { return null; }
 }
+// AstrBot 是运维自己在服务端配置的内网服务（默认 docker 网关 172.17.0.1:6185），
+// 不能套用图片代理那套「禁止访问内网地址」的 SSRF 规则 —— 否则永远调用不通。
+// 这里只校验协议与主机名；地址来源是配置文件 / 管理接口，不接受普通用户输入。
+function astrbotUrlGuard(u) {
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return '仅支持 http/https';
+  if (!u.hostname) return '主机无效';
+  return null;
+}
+
 function astrbotHttp(method, urlStr, token, bodyObj) {
   return (async () => {
     let u;
     try { u = new URL(urlStr); } catch { throw new Error('AstrBot 地址无效：' + urlStr); }
 
-    // Same DNS-resolved, fail-closed guard as the online image proxy. Checking
-    // only the hostname string lets 192.168.x, 127.0.0.1, ::1 and names that
-    // resolve inward through.
-    const ssrfErr = await ssrfCheck(u);
-    if (ssrfErr) throw new Error('安全限制：' + ssrfErr);
+    const guardErr = astrbotUrlGuard(u);
+    if (guardErr) throw new Error('安全限制：' + guardErr);
 
     const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
     if (token) headers['Authorization'] = 'Bearer ' + token;
@@ -1518,8 +2023,8 @@ function astrbotSendCommand(base, token, sid, command) {
     const urlStr = base + '/api/v1/chat';
     let u;
     try { u = new URL(urlStr); } catch { throw new Error('AstrBot 地址无效：' + urlStr); }
-    const ssrfErr = await ssrfCheck(u);
-    if (ssrfErr) throw new Error('安全限制：' + ssrfErr);
+    const guardErr = astrbotUrlGuard(u);
+    if (guardErr) throw new Error('安全限制：' + guardErr);
     const body = JSON.stringify({ session_id: sid, message: command });
     return await new Promise((resolve, reject) => {
       const req = http.request({
@@ -1669,7 +2174,8 @@ app.get('/api/ranking', authMiddleware, async (req, res) => {
       likes: l,
       score: v + l * 3,
       lastView: (views[id] || {}).lastView,
-      hasCover: hasCover(id, comicMap[id].path)
+      hasCover: hasCover(id, comicMap[id].path),
+      coverV: coverVersion(id, comicMap[id].path)
     };
   });
 
@@ -1703,6 +2209,11 @@ app.get('/', async (req, res) => {
 
 app.get('/app', async (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+});
+
+// 查重面板：纯前端页面，数据走 /api/duplicates（管理员）。
+app.get('/duplicates', (req, res) => {
+  res.sendFile(path.join(PUBLIC_DIR, 'duplicates.html'));
 });
 
 app.get('/admin', async (req, res) => {
@@ -1739,17 +2250,20 @@ function checkConcurrentInstance() {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
     const marker = path.join(DATA_DIR, '.instance');
-    const mine = { host: os.hostname(), pid: process.pid, start: Date.now() };
+    const mine = { host: os.hostname(), pid: process.pid, start: Date.now(), beat: Date.now() };
     let prev = null;
     try { prev = JSON.parse(fs.readFileSync(marker, 'utf8')); } catch {  }
-    if (prev && prev.pid !== mine.pid && Date.now() - prev.start < 5 * 60 * 1000) {
-      if (prev.host !== mine.host) {
-        console.error(`[warn] 检测到另一个实例占用同一个 DATA_DIR（host=${prev.host} pid=${prev.pid}）。并发写入 users/progress/likes 会互相覆盖，请只保留一个实例。`);
-      }
+    const prevAliveAt = (prev && (prev.beat || prev.start)) || 0;
+    const isOtherInstance = prev && (prev.host !== mine.host || prev.pid !== mine.pid);
+    if (isOtherInstance && Date.now() - prevAliveAt < 5 * 60 * 1000) {
+      console.error(`[warn] 检测到另一个实例占用同一个 DATA_DIR（host=${prev.host} pid=${prev.pid}）。并发写入 users/progress/likes 会互相覆盖，请只保留一个实例。`);
     }
     fs.writeFileSync(marker, JSON.stringify(mine));
     const beat = setInterval(() => {
-      try { fs.writeFileSync(marker, JSON.stringify(mine)); } catch {  }
+      try {
+        mine.beat = Date.now();
+        fs.writeFileSync(marker, JSON.stringify(mine));
+      } catch {  }
     }, 60000);
     if (beat.unref) beat.unref();
   } catch (e) {  }

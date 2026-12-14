@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>疑似重复 — 漫画阅读器</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 16px 60px;
+    background: #14161a; color: #e9eaee;
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .sub { color: #8b9099; font-size: 13px; }
+  .tips { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); border-radius: 10px;
+          padding: 12px 14px; margin-bottom: 18px; font-size: 13px; color: #b6bac2; }
+  .tips b { color: #e9eaee; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.06); color: #e9eaee; padding: 7px 14px;
+  }
+  button:hover { background: rgba(255,255,255,.12); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.danger { border-color: rgba(255,69,58,.4); color: #ff6961; background: rgba(255,69,58,.08); }
+  button.danger:hover { background: rgba(255,69,58,.18); }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+  .group { border: 1px solid rgba(255,255,255,.09); border-radius: 12px; margin-bottom: 14px; overflow: hidden; }
+  .group-head {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+    background: rgba(255,255,255,.035); border-bottom: 1px solid rgba(255,255,255,.07);
+  }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; }
+  .badge.l1 { background: rgba(255,69,58,.16); color: #ff8a80; }
+  .badge.l2 { background: rgba(255,159,10,.16); color: #ffb74d; }
+  .group-count { margin-left: auto; color: #8b9099; font-size: 12px; }
+  .item { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid rgba(255,255,255,.05); }
+  .item:first-child { border-top: 0; }
+  .item-main { min-width: 0; flex: 1; }
+  .item-name { word-break: break-all; }
+  .item-meta { color: #8b9099; font-size: 12px; margin-top: 2px; }
+  .empty { text-align: center; color: #8b9099; padding: 60px 0; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.2);
+          border-top-color: #e9eaee; border-radius: 50%; animation: r .8s linear infinite; vertical-align: -2px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  code { background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>疑似重复</h1>
+    <span class="sub" id="summary">正在扫描…</span>
+  </header>
+
+  <div class="tips">
+    <b>判定方式</b>（只看元数据，不读文件内容）：<br>
+    · <span class="badge l1">同字节</span> 扩展名、字节数、页数完全一致 —— 基本就是同一个文件下了两遍<br>
+    · <span class="badge l2">同标题</span> 去掉汉化组/语言标记后书名一致，但文件不同 —— 同一本书的不同副本<br>
+    带卷号标记的（<code>差分13</code> / <code>第5話</code> / <code>vol.3</code>）不参与判定，它们是同一部作品的不同卷。<br>
+    <b>这里只给候选，删不删由你决定。</b>删除走的是回收站，可在审计日志里查到。
+  </div>
+
+  <div class="toolbar">
+    <button id="reload">重新扫描</button>
+    <button id="goBack">返回书库</button>
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<script>
+const API = '/api';
+const HDR = { 'X-Requested-With': 'comic-reader' };
+
+function fmtSize(n) {
+  if (!n) return '—';
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return v.toFixed(v >= 100 ? 0 : 1) + ' ' + u[i];
+}
+function fmtDate(s) {
+  if (!s) return '—';
+  const d = new Date(s);
+  if (isNaN(d)) return '—';
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const listEl = document.getElementById('list');
+const summaryEl = document.getElementById('summary');
+
+async function load() {
+  listEl.innerHTML = '<div class="empty"><span class="spin"></span> 扫描中…</div>';
+  summaryEl.textContent = '正在扫描…';
+  try {
+    const res = await fetch(API + '/duplicates', { headers: HDR, credentials: 'same-origin' });
+    if (res.status === 401) { location.href = '/'; return; }
+    if (res.status === 403) { listEl.innerHTML = '<div class="empty">需要管理员权限</div>'; return; }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    render(data);
+  } catch (e) {
+    listEl.innerHTML = '<div class="empty">扫描失败：' + esc(e.message) + '</div>';
+    summaryEl.textContent = '';
+  }
+}
+
+function render(data) {
+  summaryEl.textContent = data.groupCount + ' 组候选 · 涉及 ' + data.itemCount + ' 本 · 已扫描 ' + data.scanned + ' 本';
+  if (!data.groupCount) {
+    listEl.innerHTML = '<div class="empty">没有发现疑似重复 🎉</div>';
+    return;
+  }
+  listEl.innerHTML = data.groups.map((g, gi) => `
+    <div class="group" data-group="${gi}">
+      <div class="group-head">
+        <span class="badge ${g.reason === 'same-bytes' ? 'l1' : 'l2'}">${g.reason === 'same-bytes' ? '同字节' : '同标题'}</span>
+        <span class="group-count">${g.count} 本</span>
+      </div>
+      ${g.items.map(it => `
+        <div class="item">
+          <div class="item-main">
+            <div class="item-name">${esc(it.name)}</div>
+            <div class="item-meta">${esc((it.authors || []).join('、') || '无作者')} · ${fmtSize(it.size)} · ${it.pageCount || '?'} 页 · ${esc(it.ext.toUpperCase())} · ${fmtDate(it.mtime)}</div>
+          </div>
+          <button class="danger" data-del="${esc(it.id)}" data-name="${esc(it.name)}">删除</button>
+        </div>`).join('')}
+    </div>`).join('');
+}
+
+listEl.addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('[data-del]');
+  if (!btn) return;
+  const id = btn.dataset.del;
+  const name = btn.dataset.name;
+  if (!confirm('删除这本？\n\n' + name + '\n\n（走回收站，可在审计日志查到）')) return;
+  btn.disabled = true;
+  btn.textContent = '删除中…';
+  try {
+    const res = await fetch(API + '/comic/' + encodeURIComponent(id), { method: 'DELETE', headers: HDR, credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || ('HTTP ' + res.status));
+    const grp = btn.closest('.group');
+    const item = btn.closest('.item');
+    if (item) item.remove();
+    const left = grp ? grp.querySelectorAll('.item').length : 0;
+    if (grp && left < 2) grp.remove();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = '删除';
+    alert('删除失败：' + e.message);
+  }
+});
+
+document.getElementById('reload').addEventListener('click', load);
+document.getElementById('goBack').addEventListener('click', () => { location.href = '/'; });
+
+load();
+</script>
+</body>
+</html>

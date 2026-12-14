@@ -10,6 +10,7 @@ A self-hosted reading server for comics, manga and novels. One container, readab
 - Multi-user: accounts, shelves, favourites, continue reading, rankings
 - Pluggable online sources: search / online reading / download to library, off by default (see [ONLINE_SOURCES.en.md](ONLINE_SOURCES.en.md))
 - Optional AstrBot integration
+- Android client: Flutter companion app (see [client/README.md](client/README.md)) sharing the API and Wenku8 motion system
 
 ## Quick start
 
@@ -98,6 +99,7 @@ lib/
   scanner / cbz / epub / decrypt / thumbnail ...
   progress / auth / settings / jsonstore ...
 public/                Front end (index.html / app.js / reader.js / vendor/pdfjs ...)
+client/                Flutter Android client (see client/README.md)
 ```
 
 ## Development
@@ -119,6 +121,20 @@ Requires Node.js ≥ 20 (`sharp` ships prebuilt binaries, no local compilation).
 - Online features are off by default; without `ONLINE_SOURCE` the app makes no third-party requests.
 
 ## Changelog
+
+### 1.7.0 (2026-12-14)
+
+Added
+
+- **Dual Web UI Themes & Wenku8 Motion**: Wenku8 Archive theme and Apple Liquid Glass theme with 6 Monet palettes, 3D wave bookshelf, diagonal plane tab transitions, 3-stage GPU cover flight into book details, floating `GlassDock`, and interactive swipe-back.
+- **Library Enhancements**: Server-side series grouping, shelf sources (`newest` / `recommendations` / `reading` / `bookmarks`), duplicate detection panel (`duplicates.html`), catalog pagination & jump-to-page, and ranking mode sync.
+- **Flutter Android Client (`client/`)**: Native PDF/CBZ readers, 3D wave bookshelf, Wenku8 motion parity, rankings, search, and Monet Light/Dark themes.
+
+Security & Fixed
+
+- **Audit Hardening**: Strict image proxy content-type allowlist, HTML attribute XSS escaping, ZIP/Sharp input bounds, atomic PDF decryption writes, exponential backoff for JSON stores, and unified API error handling.
+- **Reader Fixes**: Fixed scroll-mode progress sync stalling, guarded scroll mode for non-PDF files, and resolved EPUB keyboard shortcut conflicts inside focused inputs.
+- **Mobile Polish**: Improved responsive 2-column grid layout and touch physics for mobile browsers.
 
 ### 1.6.0 (2026-10-25)
 

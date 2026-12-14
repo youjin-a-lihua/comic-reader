@@ -8,14 +8,20 @@ let pdfState = null;
 
 async function openReader(comic, startPage) {
   if (typeof window.__cancelReaderTeardown === 'function') window.__cancelReaderTeardown();
+  window._epubCloseToken = (window._epubCloseToken || 0) + 1;
+  const _rc = document.getElementById('reader');
+  if (_rc) { _rc.classList.remove('exiting', 'entering'); _rc.style.transform = ''; }
 // Destroy any leftover pdf.js document first, or loadPdfPage silently reuses the previous book.
   releasePdfDoc();
+  cancelTurnAnimation();
 
   if (comic.ext === 'epub') {
     return openEpubReader(comic);
   }
   if (comic.ext === 'pdf') ensurePdfJs();
-  try { history.pushState(null, '', '#reader/' + encodeURIComponent(String(comic.sourceId || comic.id))); } catch (e) {}
+// replaceState, not pushState: closing the reader replaces the hash again, so pushing here
+// left two identical entries behind and the browser back button appeared dead once.
+  try { history.replaceState(history.state, '', '#reader/' + encodeURIComponent(String(comic.sourceId || comic.id))); } catch (e) {}
 
   let info = comic;
   if (!info.pageCount && info.ext === 'pdf') {
@@ -32,43 +38,363 @@ async function openReader(comic, startPage) {
   if (typeof removeFloatingBackButton === 'function') removeFloatingBackButton();
   if (typeof setFloatingBackVisible === 'function') setFloatingBackVisible(false);
 
+  // 阅读模式：宽屏(>=960px)记住用户偏好；没有记忆时 PDF 走原有滚动流程，图片类默认单页。
+  const mode = resolveInitialMode(info.ext);
+  const page = startPage || info.progress?.page || 1;
+
   readerState = {
     comic: info,
-    currentPage: startPage || info.progress?.page || 1,
+    sessionStartedAt: Date.now(),
+    currentPage: page,
+    lastGoodPage: page,
     totalPages: info.pageCount || 0,
     zoom: 'fit-width',
-    mode: info.ext === 'pdf' ? 'scroll' : 'single',
+    mode,
     direction: 'ltr',
     bookmarked: info.progress?.bookmarked || false,
     controlsVisible: true,
     renderedPages: new Set(),
     scrollObserver: null,
+    turnDir: null,
+    turnSeq: 0,
+    loadSeq: 0,
   };
+  if (readerState.mode === 'double') {
+    readerState.currentPage = alignSpreadStart(readerState.currentPage);
+    readerState.lastGoodPage = readerState.currentPage;
+  }
+  if (typeof _flushPendingOfflineProgress === 'function') _flushPendingOfflineProgress();
 
   buildReaderUI();
 
   await loadPage();
 }
 
+// 宽屏才记忆模式；手机端每次都按文件类型给默认值，避免桌面偏好污染手机。
+function resolveInitialMode(ext) {
+  const wide = window.innerWidth >= 960;
+  const saved = wide ? (localStorage.getItem('fn_reader_mode') || '') : '';
+  let mode = saved;
+  const allowed = (ext === 'pdf') ? ['single', 'double', 'scroll'] : ['single', 'double'];
+  if (!allowed.includes(mode)) {
+    mode = ext === 'pdf' ? 'scroll' : 'single';
+  }
+// 手机端双页没意义，强制单页。
+  if (mode === 'double' && window.innerWidth < 500) mode = 'single';
+  return mode;
+}
+
+// 当前是否真正以双页展示（窄屏自动降级为单页）。
+function isDoubleNow() {
+  return !!(readerState && readerState.mode === 'double' && window.innerWidth >= 500);
+}
+
+function isPagedMode() {
+  return !!(readerState && (readerState.mode === 'single' || readerState.mode === 'double'));
+}
+
+// 跨页对齐（封面单排）：默认开启。'1' = 第 1 页封面单独居中，从 2-3、4-5 起两两配对。
+function spreadOffsetOn() {
+  return isDoubleNow() && (localStorage.getItem('fn_reader_spread_offset') || '1') === '1';
+}
+
+// 把任意页码对齐到当前跨页的起始页。
+function alignSpreadStart(page) {
+  const p = Math.max(1, parseInt(page, 10) || 1);
+  if (!isDoubleNow()) return p;
+  if (spreadOffsetOn()) {
+    if (p === 1) return 1;
+    return p - ((p - 2) % 2);
+  }
+  return p % 2 === 1 ? p : p - 1;
+}
+
+// 当前跨页是否允许并排两页（封面单排时第 1 页独占，最后一页不够凑对时也单排）。
+function canPairSpread(pageNum) {
+  const total = readerState.totalPages || 0;
+  if (spreadOffsetOn() && pageNum === 1) return false;
+  return !total || pageNum + 1 <= total;
+}
+
+// P1: 阅读器背景/工具栏颜色跟随主题变量，不再硬编码纯黑
+function applyReaderTheme() {
+  const container = document.getElementById('reader');
+  if (!container) return;
+  const cs = getComputedStyle(document.body);
+  const bg = cs.getPropertyValue('--bg-ambient').trim() || '#0f0f12';
+  const glass = cs.getPropertyValue('--glass-panel').trim() || 'rgba(28,28,32,0.92)';
+  container.style.setProperty('--reader-bg', bg);
+  container.style.setProperty('--reader-glass', glass);
+}
+
+/* ---------- 莫奈主色挂载 ----------
+   与 login.html 预绘引导同一契约：localStorage fn_wk_palette → html[data-wk-palette]。
+   index.html / app.js 不在本次改动范围，这里补上主应用侧的挂载，缺省 sea。 */
+(function wkMountPalette() {
+  try {
+    const palettes = ['sea', 'pine', 'iris', 'carmine', 'wheat', 'graphite'];
+    const saved = localStorage.getItem('fn_wk_palette');
+    document.documentElement.dataset.wkPalette = palettes.indexOf(saved) >= 0 ? saved : 'sea';
+  } catch (e) {}
+})();
+
+/* ==========================================================================
+   Wenku 极简悬浮阅读器（1:1 对齐 Wenku8_Flutter reader.png）
+   仅在 body[data-design="wenku"] 下渲染；apple 模式沿用原工具栏，DOM 与行为完全不变。
+   所有浮动件都带 .wk-reader-only：非文库风时由 wenku-theme.css 首条规则隐藏。
+   ========================================================================== */
+function wkReaderOn() {
+  const body = document.body;
+  const d = (body && body.dataset && body.dataset.design) || (document.documentElement.dataset && document.documentElement.dataset.design) || '';
+  return d === 'wenku';
+}
+
+// 顶栏等宽副标：READ / WK-{id}
+function wkReaderCode(comic) {
+  const id = comic && comic.id != null ? comic.id : '0000';
+  return 'READ / WK-' + escHtml(String(id));
+}
+
+function wkSheetOpen() {
+  const s = document.getElementById('wkReaderSheet');
+  return !!(s && s.classList.contains('open'));
+}
+function wkScrubOpen() {
+  const s = document.getElementById('wkReaderScrubber');
+  return !!(s && s.classList.contains('open'));
+}
+
+// AA 钮：开关浮动设置卡（与拖条互斥，避免两块浮层叠在一起）。
+function wkSheetToggle(force) {
+  const sheet = document.getElementById('wkReaderSheet');
+  if (!sheet) return;
+  const open = typeof force === 'boolean' ? force : !sheet.classList.contains('open');
+  sheet.classList.toggle('open', open);
+  const btn = document.getElementById('btnReaderAA') || document.getElementById('epubBtnAA');
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) wkScrubToggle(false);
+}
+
+// 胶囊中格：在胶囊上方展开 / 收起快速拖条。
+function wkScrubToggle(force) {
+  const sc = document.getElementById('wkReaderScrubber');
+  if (!sc) return;
+  const open = typeof force === 'boolean' ? force : !sc.classList.contains('open');
+  sc.classList.toggle('open', open);
+  const btn = document.getElementById('wkPillPage');
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    wkSheetToggle(false);
+    const r = document.getElementById('wkScrubberRange');
+    if (r) wkScrubPreview(r.value);
+  }
+}
+
+// 设置卡里一行：按钮隐藏时整行一起隐藏（apple 模式下按钮不在 .wk-sheet-row 内，无副作用）。
+function wkSyncSheetRow(btn) {
+  if (!btn) return;
+  const row = btn.closest('.wk-sheet-row');
+  if (row) row.style.display = btn.style.display === 'none' ? 'none' : '';
+}
+
+function wkSyncScrubber(cur, total) {
+  const r = document.getElementById('wkScrubberRange');
+  if (!r) return;
+  r.max = total || 100;
+  r.value = cur;
+  const lab = document.getElementById('wkScrubberLabel');
+  if (lab) lab.textContent = cur + ' / ' + (total || '?');
+}
+
+// 拖动中只预览（图片：页码；EPUB：章节名），松手 onchange 才真正跳转。
+function wkScrubPreview(v) {
+  const r = document.getElementById('wkScrubberRange');
+  const lab = document.getElementById('wkScrubberLabel');
+  if (!r || !lab) return;
+  let text = v + ' / ' + (r.max || '?');
+  if (epubState && Array.isArray(epubState.toc) && epubState.toc[v - 1]) {
+    text += ' · ' + (epubState.toc[v - 1].title || '');
+  }
+  lab.textContent = text;
+}
+
+function wkScrollToPage(p) {
+  const t = document.getElementById('scroll-page-' + p);
+  if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function wkScrubCommit(v) {
+  if (!readerState) return;
+  const page = parseInt(v, 10);
+  if (!(page >= 1)) return;
+  wkScrubToggle(false);
+  if (readerState.mode === 'scroll') {
+    readerState.currentPage = page;
+    if (pdfDoc) readerState.lastGoodPage = page;
+    wkScrollToPage(page);
+    updateUI();
+    saveProgress();
+  } else {
+    jumpToPage(page);
+  }
+}
+
+// 胶囊左右格：卷轴模式直接滚动到相邻页，其它模式走原 nextPage / prevPage（含对页步进与翻页动效）。
+function wkPillStep(delta) {
+  if (!readerState) return;
+  if (readerState.mode === 'scroll') {
+    const p = Math.max(1, Math.min(readerState.totalPages || 99999, readerState.currentPage + delta));
+    if (p === readerState.currentPage) return;
+    readerState.currentPage = p;
+    if (pdfDoc) readerState.lastGoodPage = p;
+    wkScrollToPage(p);
+    updateUI();
+    saveProgress();
+    return;
+  }
+  if (delta > 0) nextPage(); else prevPage();
+}
+
+// 章末跳转：图片阅读器 → 末页
+function wkPillEnd() {
+  if (!readerState) return;
+  const total = readerState.totalPages;
+  if (!total) { toast('页数未知'); return; }
+  wkScrubToggle(false);
+  if (readerState.mode === 'scroll') {
+    readerState.currentPage = total;
+    if (pdfDoc) readerState.lastGoodPage = total;
+    wkScrollToPage(total);
+    updateUI();
+    saveProgress();
+  } else {
+    jumpToPage(total);
+  }
+}
+
+// 章末跳转：EPUB → 指定章 / 末章（不经过 epubToggleSidebar）
+function wkEpubGoChapter(i) {
+  if (!epubState) return;
+  const idx = Math.max(0, Math.min(epubState.toc.length - 1, i));
+  if (!(idx >= 0) || idx === epubState.currentChapter) return;
+  wkScrubToggle(false);
+  epubState.currentChapter = idx;
+  loadEpubChapter();
+}
+function wkEpubScrubCommit(v) { wkEpubGoChapter(parseInt(v, 10) - 1); }
+
+// 设置卡一行：左侧 key，右侧 chip（保留原 DOM ID，updateXxxBtn 继续负责刷新其内容）。
+function wkSheetRow(key, inner, opts) {
+  const hint = opts && opts.hint ? `<span class="wk-sheet-hint">${opts.hint}</span>` : '';
+  const hidden = opts && opts.hidden ? ' style="display:none"' : '';
+  return `<div class="wk-sheet-row"${hidden}><span class="wk-sheet-key">${key}${hint}</span>${inner}</div>`;
+}
+
+// 图片阅读器设置卡：原顶栏 / 底栏的全部快捷功能都在这里（按钮 ID 与 apple 模式一致）。
+function wkImageSheetHtml() {
+  const s = readerState;
+  const row = wkSheetRow;
+  return `
+    <div class="wk-sheet-sec">
+      <div class="wk-sheet-title">Display · 版式</div>
+      ${row('模式', `<button class="tool-btn" id="btnMode" onclick="toggleMode()" title="切换模式">${ico('page')}<span class="tool-label">${MODE_LABELS[s.mode] || '模式'}</span></button>`)}
+      ${row('方向', `<button class="tool-btn" id="btnDirection" onclick="toggleDirection()" title="阅读方向">${ico('swap')}<span class="tool-label">方向</span></button>`)}
+      ${row('首页单排', `<button class="tool-btn" id="btnSpreadOffset" onclick="toggleSpreadOffset()" title="首页单排对齐" style="display:none">${ico('pages')}<span class="tool-label">首页单排</span></button>`, { hidden: true })}
+      ${row('翻页动效', `<button class="tool-btn" id="btnTurnAnim" onclick="cycleTurnAnim()" title="翻页动效" style="display:none">${ico('chevron-right')}<span class="tool-label">仿真</span></button>`, { hidden: true })}
+      <div class="wk-sheet-row"><span class="wk-sheet-key">缩放</span><div class="wk-sheet-group">
+        <button class="tool-btn" onclick="changeZoom('fit-width')" title="适应宽度">适宽</button>
+        <button class="tool-btn" onclick="changeZoom('fit-height')" title="适应高度">适高</button>
+        <button class="tool-btn" onclick="changeZoom('100')" title="100%">1:1</button>
+      </div></div>
+    </div>
+    <div class="wk-sheet-sec">
+      <div class="wk-sheet-title">Book · 书籍</div>
+      ${s.comic.online ? '' : row('收藏', `<button class="tool-btn" id="btnBookmark" onclick="toggleBookmark()" title="收藏">${ico('star-o')}</button>`)}
+      ${s.comic.online ? '' : row('点赞', `<button class="tool-btn" id="btnLike" onclick="toggleLikeComic()" title="点赞">${ico('heart-o')}</button>`)}
+      ${row('下一话', `<button class="tool-btn" id="btnNextChapter" onclick="goNextChapter()" title="下一话" style="display:none">${ico('chevron-right')}<span class="tool-label">下一话</span></button>`, { hidden: true, hint: '<span id="wkNextName"></span>' })}
+      ${s.comic.online ? row('下载', `<button class="tool-btn" id="btnDlOnline" onclick="dlCurrentOnlineChapter()" title="下载本话到本地库">${ico('download')}<span class="tool-label">下载本话</span></button>`) : ''}
+      ${s.comic.ext === 'pdf' ? row('目录', `<button class="tool-btn" id="pdfBtnToc" onclick="pdfToggleSidebar()" title="目录" style="display:none">${ico('menu')}<span class="tool-label">目录</span></button>`, { hidden: true }) : ''}
+    </div>`;
+}
+
+// 图片阅读器：悬浮顶栏（‹ / 书名 / AA）+ 舞台 + 设置卡 + 拖条 + 底部胶囊
+function wkImageReaderHtml(paged) {
+  const s = readerState;
+  return `
+    <div class="reader-topbar" id="readerTopbar">
+      <button class="back-btn" onclick="closeReader()" title="返回" aria-label="返回">‹</button>
+      <div class="wk-reader-center wk-reader-only">
+        <span class="wk-reader-title">${escHtml(s.comic.name)}</span>
+        <span class="wk-reader-sub">${wkReaderCode(s.comic)}</span>
+      </div>
+      <button class="wk-reader-aa wk-reader-only" id="btnReaderAA" onclick="wkSheetToggle()" title="阅读设置" aria-label="阅读设置" aria-expanded="false" aria-controls="wkReaderSheet">AA</button>
+    </div>
+
+    ${s.comic.ext === 'pdf' ? `
+    <div class="pdf-sidebar" id="pdfSidebar">
+      <div class="pdf-sidebar-header"><span>目录</span><button class="tool-btn" onclick="pdfToggleSidebar()">${ico('x')}</button></div>
+      <div class="pdf-toc" id="pdfToc"></div>
+    </div>` : ''}
+
+    <div class="reader-viewport ${s.mode === 'scroll' ? 'scroll-mode' : ''} ${s.direction === 'rtl' ? 'rtl' : ''}" id="readerViewport">
+      ${paged ? `
+        <div class="tap-zone prev" onclick="prevPage()"><span class="tap-hint">‹</span></div>
+        <div class="tap-zone next" onclick="nextPage()"><span class="tap-hint">›</span></div>
+      ` : ''}
+      <div class="zoom-indicator" id="zoomIndicator"></div>
+      <div class="reader-loading" id="readerLoading">
+        <div class="spinner"></div>
+      </div>
+    </div>
+
+    <div class="next-chapter-entry" id="nextChapterEntry" style="display:none" onclick="goNextChapter()">
+      <span class="next-hint">已经是最后一页</span>
+      <span class="next-title">下一话</span>
+      <span class="next-arrow">→</span>
+    </div>
+
+    <div class="wk-reader-sheet wk-reader-only" id="wkReaderSheet" role="dialog" aria-label="阅读设置">
+      ${wkImageSheetHtml()}
+    </div>
+
+    <div class="wk-reader-scrubber wk-reader-only" id="wkReaderScrubber" role="group" aria-label="快速跳转">
+      <div class="wk-scrub-head"><span>SCRUBBER</span><span class="wk-scrub-label" id="wkScrubberLabel"></span><button class="wk-scrub-jump" onclick="wkPillEnd()" title="跳至末页">末页 ↧</button></div>
+      <input type="range" class="wk-scrub-range" id="wkScrubberRange" min="1" max="${s.totalPages || 100}" value="${s.currentPage}" oninput="wkScrubPreview(this.value)" onchange="wkScrubCommit(this.value)" aria-label="页码">
+    </div>
+
+    <div class="wk-reader-pill wk-reader-only" id="wkReaderPill">
+      <button class="wk-pill-btn" onclick="wkPillStep(-1)" title="上一页" aria-label="上一页">←</button>
+      <button class="wk-pill-page" id="wkPillPage" onclick="wkScrubToggle()" aria-expanded="false" aria-controls="wkReaderScrubber" title="快速跳转">${ico('book', 'wk-pill-ico')}<span class="wk-pill-label" id="pageInfoBottom">${pageLabel()}</span><i class="wk-pill-line"></i></button>
+      <button class="wk-pill-btn" onclick="wkPillStep(1)" title="下一页" aria-label="下一页">→</button>
+    </div>
+  `;
+}
+
 function buildReaderUI() {
   const container = document.getElementById('reader');
   container.classList.remove('exiting');
   const isScroll = readerState.mode === 'scroll';
+  const isWebtoon = readerState.mode === 'webtoon';
+  const paged = !isScroll && !isWebtoon;
 
-  container.innerHTML = `
+  // wenku 模式渲染极简悬浮三件套；apple 模式沿用原工具栏模板（一字不改）。
+  container.innerHTML = wkReaderOn() ? wkImageReaderHtml(paged) : `
     <div class="reader-topbar" id="readerTopbar">
       <button class="back-btn" onclick="closeReader()" title="返回">←</button>
       <span class="comic-title">${escHtml(readerState.comic.name)}</span>
       <span class="page-info" id="pageInfo">- / -</span>
       ${readerState.comic.online ? '' : `
       <button class="tool-btn" id="btnBookmark" onclick="toggleBookmark()" title="收藏">
-        ${readerState.bookmarked ? ico('star', 'fill') : ico('star-o')}
+        ${readerState.bookmarked ? ico('star', 'fill') : ico('star-o')}<span class="tool-label">收藏</span>
       </button>
-      <button class="tool-btn" id="btnLike" onclick="toggleLikeComic()" title="点赞">${ico('heart-o')}</button>`}
-      <button class="tool-btn" id="btnMode" onclick="toggleMode()" title="${isScroll ? '切换翻页' : '切换滚动'}">${isScroll ? ico('flow') : ico('page')}</button>
-      <button class="tool-btn" id="btnDirection" onclick="toggleDirection()" title="阅读方向">${ico('swap')}</button>
-      ${readerState.comic.online ? `<button class="tool-btn" id="btnDlOnline" onclick="dlCurrentOnlineChapter()" title="下载本话到本地库">${ico('download')}</button>` : ''}
-      ${readerState.comic.ext === 'pdf' ? `<button class="tool-btn" id="pdfBtnToc" onclick="pdfToggleSidebar()" title="目录" style="display:none">${ico('menu')}</button>` : ''}
+      <button class="tool-btn" id="btnLike" onclick="toggleLikeComic()" title="点赞">${ico('heart-o')}<span class="tool-label">点赞</span></button>`}
+      <button class="tool-btn" id="btnMode" onclick="toggleMode()" title="切换模式">${ico('page')}<span class="tool-label">模式</span></button>
+      <button class="tool-btn" id="btnSpreadOffset" onclick="toggleSpreadOffset()" title="首页单排对齐" style="display:none">${ico('pages')}<span class="tool-label">首页单排</span></button>
+      <button class="tool-btn" id="btnTurnAnim" onclick="cycleTurnAnim()" title="翻页动效" style="display:none">${ico('chevron-right')}<span class="tool-label">仿真</span></button>
+      <button class="tool-btn" id="btnNextChapter" onclick="goNextChapter()" title="下一话" style="display:none">${ico('chevron-right')}<span class="tool-label">下一话</span></button>
+      <button class="tool-btn" id="btnDirection" onclick="toggleDirection()" title="阅读方向">${ico('swap')}<span class="tool-label">方向</span></button>
+      ${readerState.comic.online ? `<button class="tool-btn" id="btnDlOnline" onclick="dlCurrentOnlineChapter()" title="下载本话到本地库">${ico('download')}<span class="tool-label">下载</span></button>` : ''}
+      ${readerState.comic.ext === 'pdf' ? `<button class="tool-btn" id="pdfBtnToc" onclick="pdfToggleSidebar()" title="目录" style="display:none">${ico('menu')}<span class="tool-label">目录</span></button>` : ''}
     </div>
 
     ${readerState.comic.ext === 'pdf' ? `
@@ -77,10 +403,10 @@ function buildReaderUI() {
       <div class="pdf-toc" id="pdfToc"></div>
     </div>` : ''}
 
-    <div class="reader-viewport ${isScroll ? 'scroll-mode' : ''}" id="readerViewport">
-      ${!isScroll ? `
-        <div class="tap-zone prev" onclick="prevPage()"></div>
-        <div class="tap-zone next" onclick="nextPage()"></div>
+    <div class="reader-viewport ${isScroll ? 'scroll-mode' : ''} ${readerState.direction === 'rtl' ? 'rtl' : ''}" id="readerViewport">
+      ${paged ? `
+        <div class="tap-zone prev" onclick="prevPage()"><span class="tap-hint">‹</span></div>
+        <div class="tap-zone next" onclick="nextPage()"><span class="tap-hint">›</span></div>
       ` : ''}
       <div class="zoom-indicator" id="zoomIndicator"></div>
       <div class="reader-loading" id="readerLoading">
@@ -88,8 +414,15 @@ function buildReaderUI() {
       </div>
     </div>
 
+    <div class="next-chapter-entry" id="nextChapterEntry" style="display:none" onclick="goNextChapter()">
+      <span class="next-hint">已经是最后一页</span>
+      <span class="next-title">下一话</span>
+      <span class="next-arrow">→</span>
+    </div>
+
     <div class="reader-bottombar" id="readerBottombar">
       <div class="bottombar-actions">
+        <span class="prefetch-spinner" id="prefetchSpinner" style="display:none"></span>
         <button class="bottombar-btn" onclick="changeZoom('fit-width')" title="适应宽度">${ico('h-arrows')}</button>
         <button class="bottombar-btn" onclick="changeZoom('fit-height')" title="适应高度">${ico('v-arrows')}</button>
         <button class="bottombar-btn" onclick="changeZoom('100')" title="100%">1:1</button>
@@ -101,16 +434,27 @@ function buildReaderUI() {
     </div>
   `;
 
+  const _enteringImg = container.style.display !== 'flex';
   container.style.display = 'flex';
+  if (_enteringImg && !(matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    container.classList.remove('exiting');
+    container.classList.add('entering');
+    setTimeout(() => container.classList.remove('entering'), 240);
+  }
   document.body.classList.add('reader-mode');
+  // P1: 阅读器背景跟随主题变量，不再硬编码纯黑
+  applyReaderTheme();
 
   updateBookmarkBtn();
   updateModeBtn();
   updateDirectionBtn();
+  updateSpreadOffsetBtn();
+  updateTurnAnimBtn();
+  if (paged) bindStageGestures(document.getElementById('readerViewport'));
 
   if (pdfState && pdfState.hasToc) {
     const btn = document.getElementById('pdfBtnToc');
-    if (btn) btn.style.display = '';
+    if (btn) { btn.style.display = ''; wkSyncSheetRow(btn); }
     renderPdfToc();
   }
 }
@@ -119,32 +463,72 @@ async function loadPage() {
   if (readerState.mode === 'scroll') {
     return loadScrollMode();
   }
-
-  const loading = document.getElementById('readerLoading');
-  if (loading) loading.style.display = 'flex';
-
-  const viewport = document.getElementById('readerViewport');
-  viewport.querySelectorAll('canvas, img.page-image').forEach(el => el.remove());
-
-  const { comic, currentPage, mode } = readerState;
-
-  try {
-    if (comic.ext === 'pdf') {
-      await loadPdfPage(currentPage, mode);
-    } else {
-      await loadCbzPage(currentPage);
-    }
-  } catch (err) {
-    console.error('加载页面失败:', err);
-    viewport.innerHTML += '<div style="color:#fff;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">加载失败</div>';
+  if (readerState.mode === 'webtoon') {
+    readerState.mode = 'single';
   }
 
+  const loading = document.getElementById('readerLoading');
+  const viewport = document.getElementById('readerViewport');
+  const token = ++readerState.loadSeq;
+
+  // 翻页动效：先给旧页面拍快照（离屏 canvas，不用 toDataURL），再清空舞台加载新页。
+  // 新页在底层渲染，快照层压在上面播放动画，动画结束/兜底定时器清理。
+  const dir = readerState.turnDir;
+  readerState.turnDir = null;
+  const wantAnim = (dir === 'next' || dir === 'prev') && isTurnAnimEnabled();
+  resetStageDrag(false); // 先归位拖拽位移，快照才不会拍到偏移的页面
+  const snap = wantAnim ? captureStageSnapshot() : null;
+  cancelTurnAnimation(); // 旧动画立即作废；有快照时 playTurnAnimation 会重新建层
+  if (loading && !snap) loading.style.display = 'flex';
+  viewport.querySelectorAll('.reader-book-stage').forEach(el => el.remove());
+
+  const stage = document.createElement('div');
+  stage.className = 'reader-book-stage ' + (isDoubleNow() ? 'is-double' : 'is-single');
+  stage.id = 'readerBookStage';
+  if (readerState.direction === 'rtl') stage.classList.add('rtl');
+  viewport.appendChild(stage);
+
+  const { comic, currentPage, mode } = readerState;
+  let played = false;
+  const play = () => {
+    if (played) return;
+    played = true;
+    if (snap) playTurnAnimation(snap, dir);
+  };
+
+  // 新页加载过久时也别让快照一直冻结：1.2s 后强制播放。
+  const fallback = snap ? setTimeout(play, 1200) : null;
+
+  let loadOk = true;
+  try {
+    if (comic.ext === 'pdf') {
+      await loadPdfPage(currentPage, mode, stage, token);
+    } else {
+      const ok = await loadCbzPage(currentPage, stage, token);
+      if (ok === false) loadOk = false;
+    }
+  } catch (err) {
+    loadOk = false;
+    console.error('加载页面失败:', err);
+    if (token === readerState.loadSeq) {
+      viewport.insertAdjacentHTML('beforeend', '<div class="page-error" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center"><div>页面加载失败</div><button type="button" class="action-btn" style="margin-top:10px" onclick="loadPage()">重试</button></div>');
+    }
+  }
+
+  if (fallback) clearTimeout(fallback);
   if (loading) loading.style.display = 'none';
-  updateUI();
-  saveProgress();
+  if (token !== readerState.loadSeq) return; // 被更新的加载取代，由后者负责收尾
+  play();
+  if (loadOk) {
+    readerState.lastGoodPage = readerState.currentPage;
+    updateUI();
+    saveProgress();
+  } else {
+    updateUI();
+  }
 }
 
-async function loadPdfPage(pageNum, mode) {
+async function loadPdfPage(pageNum, mode, stage, token) {
   if (!pdfjsLib) {
     for (var i = 0; i < 50; i++) {
       await new Promise(r => setTimeout(r, 200));
@@ -165,32 +549,42 @@ async function loadPdfPage(pageNum, mode) {
     loadPdfOutline();
   }
 
-  const viewportEl = document.getElementById('readerViewport');
+  stage = stage || document.getElementById('readerBookStage');
+  if (!stage) return;
 
-  if (mode === 'double' && pageNum < readerState.totalPages) {
+  // P7: 手机端双页模式没意义，强制单页
+  if (window.innerWidth < 500 && mode === 'double') {
+    mode = 'single';
+  }
+
+  if (mode === 'double' && canPairSpread(pageNum)) {
     const [canvas1, canvas2] = await Promise.all([
       getPdfCanvas(pageNum, 'double'),
       getPdfCanvas(pageNum + 1, 'double')
     ]);
-
-    viewportEl.querySelectorAll('canvas').forEach(c => c.remove());
-
-    if (readerState.direction === 'rtl') {
-      viewportEl.appendChild(canvas2);
-      viewportEl.appendChild(canvas1);
-    } else {
-      viewportEl.appendChild(canvas1);
-      viewportEl.appendChild(canvas2);
-    }
+    if (token !== readerState.loadSeq || !stage.isConnected) return;
+    clearStagePages(stage);
+    canvas1.classList.add('page-fade-in');
+    canvas2.classList.add('page-fade-in');
+    stage.appendChild(canvas1);
+    stage.appendChild(canvas2);
+    finishStage(stage);
     prefetchPdfPage(pageNum + 2, 'double');
     prefetchPdfPage(pageNum + 3, 'double');
   } else {
     const canvas = await getPdfCanvas(pageNum, 'single');
-    viewportEl.querySelectorAll('canvas').forEach(c => c.remove());
-    viewportEl.appendChild(canvas);
+    if (token !== readerState.loadSeq || !stage.isConnected) return;
+    clearStagePages(stage);
+    canvas.classList.add('page-fade-in');
+    stage.appendChild(canvas);
+    finishStage(stage);
     prefetchPdfPage(pageNum + 1, 'single');
     prefetchPdfPage(pageNum + 2, 'single');
   }
+}
+
+function clearStagePages(stage) {
+  if (stage) stage.querySelectorAll('canvas, img.page-image').forEach(c => c.remove());
 }
 
 // Pre-render the next page into an offscreen canvas; the cache key includes zoom and viewport so it self-invalidates.
@@ -221,12 +615,18 @@ function prefetchPdfPage(pageNum, mode) {
   const key = pdfCacheKey(pageNum, mode);
   if (pageCanvasCache.has(key) || _prefetching.has(key)) return;
   _prefetching.add(key);
+  // P6: 显示预加载 spinner
+  const sp = document.getElementById('prefetchSpinner');
+  if (sp) sp.style.display = 'inline-block';
   pdfDoc.getPage(pageNum)
     .then(p => renderPdfPageToCanvas(p, mode))
     .then(c => {
       pageCanvasCache.set(key, c);
 // Cap at 3 canvases: one A4 page at DPR2 is about 20MB of VRAM.
       while (pageCanvasCache.size > 3) pageCanvasCache.delete(pageCanvasCache.keys().next().value);
+      // P6: 隐藏预加载 spinner
+      const sp = document.getElementById('prefetchSpinner');
+      if (sp && _prefetching.size === 0) sp.style.display = 'none';
     })
     .catch(() => {})
     .finally(() => _prefetching.delete(key));
@@ -290,25 +690,66 @@ async function renderPdfPageToCanvas(page, displayMode) {
   return canvas;
 }
 
-async function loadCbzPage(pageNum) {
-  const viewportEl = document.getElementById('readerViewport');
-  const img = document.createElement('img');
-  img.className = 'page-image';
+function cbzPageUrl(pageNum) {
   const comic = readerState.comic;
   if (comic.online && Array.isArray(comic.images)) {
-    const rawUrl = comic.images[pageNum - 1];
-    img.src = `/api/online/img?url=${encodeURIComponent(rawUrl)}`;
-  } else {
-    img.src = ComicAPI.getPageUrl(comic.id, pageNum);
+    return `/api/online/img?url=${encodeURIComponent(comic.images[pageNum - 1])}`;
   }
+  return ComicAPI.getPageUrl(comic.id, pageNum);
+}
 
-  img.onerror = () => {
-    img.style.display = 'none';
-    viewportEl.innerHTML += '<div style="color:#fff;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">页面加载失败</div>';
+// 单张页面图片；resolve 在加载完成或超时后返回 ok 标记。
+function makePageImage(pageNum, timeoutMs) {
+  const img = document.createElement('img');
+  img.className = 'page-image';
+  img.decoding = 'async';
+  img.alt = '';
+  const status = { ok: false, done: false };
+  const settle = (ok) => {
+    if (status.done) return;
+    status.done = true;
+    status.ok = ok;
+    img.onload = img.onerror = null;
   };
+  img.onload = () => settle(true);
+  img.onerror = () => settle(false);
+  img.src = cbzPageUrl(pageNum);
+  setTimeout(() => settle(status.ok), timeoutMs || 1200);
+  status.img = img;
+  return status;
+}
 
-  viewportEl.querySelectorAll('img.page-image').forEach(el => el.remove());
-  viewportEl.appendChild(img);
+async function loadCbzPage(pageNum, stage, token) {
+  stage = stage || document.getElementById('readerBookStage');
+  if (!stage) return;
+  const comic = readerState.comic;
+  const pair = isDoubleNow() && canPairSpread(pageNum);
+
+  const first = makePageImage(pageNum);
+  let second = null;
+  if (pair) second = makePageImage(pageNum + 1);
+
+  // 等图片解码（有上限），这样动效播放时新页已在底层就位。
+  await new Promise(r => setTimeout(r, 0));
+  const deadline = Date.now() + 1200;
+  for (const s of [first, second]) {
+    while (s && !s.done && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 30));
+    }
+  }
+  if (token !== readerState.loadSeq || !stage.isConnected) return;
+
+  clearStagePages(stage);
+  const pages = [];
+  if (first.ok) pages.push(first.img);
+  if (second && second.ok) pages.push(second.img);
+  if (!first.ok && !(second && second.ok)) {
+    stage.insertAdjacentHTML('beforeend', '<div class="page-error"><div>页面加载失败</div><button type="button" class="action-btn" style="margin-top:10px" onclick="loadPage()">重试</button></div>');
+    finishStage(stage);
+    return false;
+  }
+  pages.forEach(img => { img.classList.add('page-fade-in'); stage.appendChild(img); });
+  finishStage(stage);
 
   if (!readerState.totalPages) {
     if (comic.online && Array.isArray(comic.images)) {
@@ -321,11 +762,82 @@ async function loadCbzPage(pageNum) {
     }
   }
 
-  preloadCbzPage(pageNum + 1);
-  preloadCbzPage(pageNum + 2);
+  const step = pages.length === 2 ? 2 : 1;
+  preloadCbzPage(pageNum + step);
+  preloadCbzPage(pageNum + step + 1);
 }
 
-async function loadScrollMode() {
+// 双页舞台的"实体书"装饰：中央书缝 + 外侧纸张厚度。按实际页面位置测量定位。
+function finishStage(stage) {
+  if (!stage) return;
+  const pages = stage.querySelectorAll('canvas, img.page-image').length;
+  stage.classList.toggle('is-double', pages === 2);
+  stage.classList.toggle('is-single', pages !== 2);
+  stage.querySelectorAll('.reader-spine-gutter, .reader-paper-stack, .reader-stage-shadow').forEach(el => el.remove());
+  if (pages === 2) {
+    const gutter = document.createElement('div');
+    gutter.className = 'reader-spine-gutter';
+    gutter.setAttribute('aria-hidden', 'true');
+    stage.appendChild(gutter);
+    for (const side of ['left', 'right']) {
+      const stack = document.createElement('div');
+      stack.className = 'reader-paper-stack ' + side;
+      stack.setAttribute('aria-hidden', 'true');
+      stage.appendChild(stack);
+    }
+  }
+  const shadow = document.createElement('div');
+  shadow.className = 'reader-stage-shadow';
+  shadow.setAttribute('aria-hidden', 'true');
+  stage.appendChild(shadow);
+  layoutStageChrome(stage);
+  stage.querySelectorAll('img.page-image').forEach(img => {
+    img.addEventListener('load', () => layoutStageChrome(stage), { once: true });
+  });
+}
+
+function layoutStageChrome(stage) {
+  if (!stage || !stage.isConnected) return;
+  const els = Array.from(stage.querySelectorAll('canvas, img.page-image')).filter(el => el.offsetWidth > 0 && el.offsetHeight > 0);
+  if (!els.length) return;
+  const sr = stage.getBoundingClientRect();
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    left = Math.min(left, r.left); top = Math.min(top, r.top);
+    right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+  }
+  const place = (el, l, t, w, h) => {
+    el.style.left = (l - sr.left) + 'px';
+    el.style.top = (t - sr.top) + 'px';
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+  };
+  const gutter = stage.querySelector('.reader-spine-gutter');
+  if (gutter) place(gutter, (left + right) / 2 - 9, top, 18, bottom - top);
+  const stackL = stage.querySelector('.reader-paper-stack.left');
+  const stackR = stage.querySelector('.reader-paper-stack.right');
+  if (stackL) place(stackL, left - 8, top + 3, 8, bottom - top - 6);
+  if (stackR) place(stackR, right, top + 3, 8, bottom - top - 6);
+  const shadow = stage.querySelector('.reader-stage-shadow');
+  if (shadow) {
+    const side = shadow.dataset.side === 'right' ? 'right' : 'left';
+    place(shadow, side === 'left' ? left - 30 : right - 2, top, 32, bottom - top);
+  }
+}
+
+// 窗口尺寸变化时重新测量书缝/纸边位置（只对当前舞台生效，不绑定到旧元素）。
+let _stageResizeTimer = null;
+window.addEventListener('resize', () => {
+  if (!readerState || !isPagedMode()) return;
+  clearTimeout(_stageResizeTimer);
+  _stageResizeTimer = setTimeout(() => layoutStageChrome(document.getElementById('readerBookStage')), 200);
+});
+
+// 条漫模式：整卷垂直滚动，相邻两页拼接成一张长图，屏幕适配高度。
+// 与 scroll 模式的区别：scroll 是逐页渲染 + IntersectionObserver 懒加载，
+// webtoon 是预渲染全部页 + 垂直连续滚动，适合 3000px+ 的条漫长页。
+async function loadWebtoonMode() {
   const viewport = document.getElementById('readerViewport');
   const loading = document.getElementById('readerLoading');
   if (loading) loading.style.display = 'flex';
@@ -340,17 +852,142 @@ async function loadScrollMode() {
 
   if (!pdfDoc) {
     const url = ComicAPI.getFileUrl(readerState.comic.id);
-    const loadingTask = pdfjsLib.getDocument({
-      url, withCredentials: true,
-      httpHeaders: {}
-    });
+    const loadingTask = pdfjsLib.getDocument({ url, withCredentials: true, httpHeaders: {} });
     pdfDoc = await loadingTask.promise;
     readerState.totalPages = pdfDoc.numPages;
     loadPdfOutline();
   }
 
+  viewport.innerHTML = '<div class="webtoon-container" id="webtoonContainer"></div>';
+  const container = document.getElementById('webtoonContainer');
+
+  // 全部页渲染成长图，垂直排列
+  for (let p = 1; p <= readerState.totalPages; p++) {
+    const page = await pdfDoc.getPage(p);
+    const vp = viewport.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const orig = page.getViewport({ scale: 1 });
+
+    // 条漫模式：宽度撑满，高度按比例
+    const scale = (vp.width * dpr) / orig.width;
+    const viewport2 = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport2.width;
+    canvas.height = viewport2.height;
+    canvas.style.width = '100%';
+    canvas.style.height = 'auto';
+    canvas.style.display = 'block';
+    canvas.dataset.page = p;
+
+    const ctx = canvas.getContext('2d');
+    await page.render({ canvasContext: ctx, viewport: viewport2 }).promise;
+
+    container.appendChild(canvas);
+  }
+
+  if (loading) loading.style.display = 'none';
+
+  // 滚到底自动加载下一页（如果还没渲染）
+  const scrollHandler = debounce(() => {
+    const canvases = container.querySelectorAll('canvas');
+    const last = canvases[canvases.length - 1];
+    if (last) {
+      const rect = last.getBoundingClientRect();
+      if (rect.bottom < window.innerHeight + 200) {
+        // 已经到底，尝试渲染下一页
+        const nextPage = parseInt(last.dataset.page) + 1;
+        if (nextPage <= readerState.totalPages && !container.querySelector(`canvas[data-page="${nextPage}"]`)) {
+          renderWebtoonPage(nextPage, container);
+        }
+      }
+    }
+    updateUI();
+  }, 300);
+
+  viewport.removeEventListener('scroll', readerState._scrollProgressHandler || (() => {}));
+  readerState._scrollProgressHandler = scrollHandler;
+  viewport.addEventListener('scroll', scrollHandler);
+
+  updateUI();
+}
+
+async function renderWebtoonPage(pageNum, container) {
+  if (!pdfDoc) return;
+  try {
+    const page = await pdfDoc.getPage(pageNum);
+    const vp = document.getElementById('readerViewport').getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const orig = page.getViewport({ scale: 1 });
+    const scale = (vp.width * dpr) / orig.width;
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    canvas.style.width = '100%';
+    canvas.style.height = 'auto';
+    canvas.style.display = 'block';
+    canvas.dataset.page = pageNum;
+
+    const ctx = canvas.getContext('2d');
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    container.appendChild(canvas);
+  } catch (e) {
+    console.warn('webtoon render page', pageNum, e.message);
+  }
+}
+
+async function loadScrollMode() {
+  const viewport = document.getElementById('readerViewport');
+  const loading = document.getElementById('readerLoading');
+  if (!readerState || !readerState.comic || readerState.comic.ext !== 'pdf') {
+    if (loading) loading.style.display = 'none';
+    if (readerState) {
+      readerState.mode = 'single';
+      updateModeBtn();
+      buildReaderUI();
+      loadPage();
+    }
+    return;
+  }
+  const expectId = readerState.comic.id;
+  const seq = readerState.loadSeq;
+  if (loading) loading.style.display = 'flex';
+
+  if (!pdfjsLib) {
+    for (var i = 0; i < 50; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      if (!readerState || !readerState.comic || readerState.comic.id !== expectId || readerState.loadSeq !== seq) return;
+      if (pdfjsLib) break;
+    }
+    if (!pdfjsLib) {
+      if (loading) loading.style.display = 'none';
+      if (viewport && viewport.isConnected) viewport.innerHTML = '<div class="page-error" style="padding:32px;text-align:center"><div>PDF 引擎加载失败</div><button type="button" class="action-btn" style="margin-top:10px" onclick="loadPage()">重试</button></div>';
+      return;
+    }
+  }
+
+  if (!pdfDoc) {
+    const url = ComicAPI.getFileUrl(expectId);
+    const loadingTask = pdfjsLib.getDocument({
+      url, withCredentials: true,
+      httpHeaders: {}
+    });
+    const doc = await loadingTask.promise;
+    if (!readerState || !readerState.comic || readerState.comic.id !== expectId || readerState.loadSeq !== seq || !viewport || !viewport.isConnected) {
+      try { doc.destroy(); } catch (e) {}
+      return;
+    }
+    pdfDoc = doc;
+    readerState.totalPages = pdfDoc.numPages;
+    loadPdfOutline();
+  }
+
+  if (!readerState || !readerState.comic || readerState.comic.id !== expectId || readerState.loadSeq !== seq || !viewport || !viewport.isConnected) return;
   viewport.innerHTML = '<div class="scroll-pages" id="scrollPages"></div>';
   const scrollPages = document.getElementById('scrollPages');
+  if (!scrollPages) return;
 
   for (let p = 1; p <= readerState.totalPages; p++) {
     const div = document.createElement('div');
@@ -415,6 +1052,7 @@ async function loadScrollMode() {
   readerState._scrollProgressHandler = debounce(updateScrollProgress, 300);
   viewport.addEventListener('scroll', readerState._scrollProgressHandler);
   attachScrollSnapFallback();
+  if (pdfDoc) readerState.lastGoodPage = readerState.currentPage;
   updateUI();
 }
 
@@ -451,7 +1089,7 @@ async function renderScrollPage(pageNum) {
 
     const div = document.getElementById('scroll-page-' + pageNum);
     if (div) { div.innerHTML = ''; div.appendChild(canvas); }
-  } catch (e) { console.error('scroll render err', pageNum, e); }
+  } catch (e) { if (!e || e.name !== 'RenderingCancelledException') console.error('scroll render err', pageNum, e); }
 }
 
 function updateScrollProgress() {
@@ -469,6 +1107,7 @@ function updateScrollProgress() {
   }
   if (best !== readerState.currentPage) {
     readerState.currentPage = best;
+    if (pdfDoc) readerState.lastGoodPage = best;
     updateUI();
     saveProgress();
   }
@@ -509,22 +1148,43 @@ function attachScrollSnapFallback() {
   readerState._snapHandler = handler;
 }
 
+function pageStep() {
+  return isDoubleNow() ? 2 : 1;
+}
+
+// 翻页步进：单页 1；双页 2；开启封面单排时第 1 页（封面）单独成排，下一步到 2-3。
 function nextPage() {
   const maxPage = readerState.totalPages || 99999;
-  const step = readerState.mode === 'double' ? 2 : 1;
+  if (spreadOffsetOn() && readerState.currentPage === 1) {
+    readerState.currentPage = 2;
+    readerState.turnDir = 'next';
+    loadPage();
+    return;
+  }
+  const step = pageStep();
   if (readerState.currentPage + step <= maxPage) {
     readerState.currentPage += step;
+    readerState.turnDir = 'next';
     loadPage();
   }
 }
 
 function prevPage() {
-  const step = readerState.mode === 'double' ? 2 : 1;
+  // 从 2-3 退回封面单排的第 1 页。
+  if (spreadOffsetOn() && readerState.currentPage === 2) {
+    readerState.currentPage = 1;
+    readerState.turnDir = 'prev';
+    loadPage();
+    return;
+  }
+  const step = pageStep();
   if (readerState.currentPage - step >= 1) {
     readerState.currentPage -= step;
+    readerState.turnDir = 'prev';
     loadPage();
   } else if (readerState.currentPage > 1) {
     readerState.currentPage = 1;
+    readerState.turnDir = 'prev';
     loadPage();
   }
 }
@@ -532,13 +1192,20 @@ function prevPage() {
 function jumpToPage(val) {
   const page = parseInt(val, 10);
   if (page >= 1 && page <= (readerState.totalPages || 99999)) {
-    if (readerState.mode === 'double' && page % 2 === 0) {
-      readerState.currentPage = page - 1;
-    } else {
-      readerState.currentPage = page;
-    }
+    readerState.currentPage = alignSpreadStart(page);
     loadPage();
   }
+}
+
+function pageLabel() {
+  const cur = readerState.currentPage;
+  const total = readerState.totalPages || '?';
+  const totalNum = readerState.totalPages || 0;
+  if (isDoubleNow() && canPairSpread(cur)) {
+    const end = totalNum ? Math.min(cur + 1, totalNum) : cur + 1;
+    if (end > cur) return `${cur}-${end} / ${total}`;
+  }
+  return `${cur} / ${total}`;
 }
 
 function updateUI() {
@@ -547,38 +1214,254 @@ function updateUI() {
     slider.max = readerState.totalPages || 100;
     slider.value = readerState.currentPage;
   }
+  const label = pageLabel();
   const info = document.getElementById('pageInfo');
-  if (info) info.textContent = `${readerState.currentPage} / ${readerState.totalPages || '?'}`;
+  if (info) info.textContent = label;
   const infoB = document.getElementById('pageInfoBottom');
-  if (infoB) infoB.textContent = `${readerState.currentPage} / ${readerState.totalPages || '?'}`;
+  if (infoB) infoB.textContent = label;
+  // 顶栏「下一话」按钮：有下一话才出现（wenku 设置卡内整行同步）
+  const next = findNextChapter();
+  const nextBtn = document.getElementById('btnNextChapter');
+  if (nextBtn) { nextBtn.style.display = next ? '' : 'none'; wkSyncSheetRow(nextBtn); }
+  const nextName = document.getElementById('wkNextName');
+  if (nextName) nextName.textContent = next ? (next.name || '') : '';
+  // wenku 拖条同步当前页
+  wkSyncScrubber(readerState.currentPage, readerState.totalPages);
+  updateNextChapterEntry();
+}
+
+// 图标 + 文字标签。innerHTML 整段重写时必须把 label 一起写回，
+// 否则工具栏的文字标签会被更新逻辑冲掉。
+function setToolBtn(btn, icon, label) {
+  if (!btn) return;
+  btn.innerHTML = icon + '<span class="tool-label">' + label + '</span>';
+}
+
+// 找同系列的下一话。按名字自然序排，当前书的下一个就是下一话。
+// 单本作品（系列只有它自己）返回 null。
+function findNextChapter() {
+  const cur = readerState && readerState.comic;
+  if (!cur || !cur.series) return null;
+  if (typeof allSeries === 'undefined') return null;
+  const siblings = [];
+  for (const key of Object.keys(allSeries)) {
+    const list = allSeries[key];
+    if (!Array.isArray(list)) continue;
+    for (const s of list) {
+      for (const c of (s.items || [])) {
+        if (c.id !== cur.id && c.series === cur.series) siblings.push(c);
+      }
+    }
+  }
+  if (!siblings.length) return null;
+  const cmp = typeof naturalCompare === 'function'
+    ? naturalCompare
+    : (a, b) => String(a).localeCompare(String(b), 'zh', { numeric: true });
+  const ordered = [cur, ...siblings].sort((a, b) => cmp(a.name, b.name));
+  const idx = ordered.findIndex(c => c.id === cur.id);
+  if (idx < 0 || idx >= ordered.length - 1) return null;
+  return ordered[idx + 1];
+}
+
+function goNextChapter() {
+  const next = findNextChapter();
+  if (!next) { toast('已经是最后一话了'); return; }
+  if (typeof releasePdfDoc === 'function') releasePdfDoc();
+  const readerEl = document.getElementById('reader');
+  if (readerEl) readerEl.style.display = 'none';
+  openReaderById(next.id);
+}
+
+// 翻到最后一页时浮出「下一话」，这是同类漫画 App 的通行做法。
+function updateNextChapterEntry() {
+  const entry = document.getElementById('nextChapterEntry');
+  if (!entry) return;
+  const next = findNextChapter();
+  if (!next) { entry.style.display = 'none'; return; }
+  const atEnd = readerState.totalPages > 0 && readerState.currentPage >= readerState.totalPages;
+  entry.style.display = atEnd ? 'flex' : 'none';
+  entry.querySelector('.next-title').textContent = next.name || '下一话';
 }
 
 function updateBookmarkBtn() {
-  const btn = document.getElementById('btnBookmark');
-  if (btn) btn.innerHTML = readerState.bookmarked ? ico('star', 'fill') : ico('star-o');
+  setToolBtn(document.getElementById('btnBookmark'),
+    readerState.bookmarked ? ico('star', 'fill') : ico('star-o'), '收藏');
 }
 
+const MODE_LABELS = { single: '单页', double: '对页', scroll: '卷轴', webtoon: '条漫' };
+
 function updateModeBtn() {
-  const btn = document.getElementById('btnMode');
+  const icon = readerState.mode === 'scroll' ? ico('flow')
+    : readerState.mode === 'double' ? ico('pages')
+    : readerState.mode === 'webtoon' ? ico('flow')
+    : ico('page');
+  setToolBtn(document.getElementById('btnMode'), icon, MODE_LABELS[readerState.mode] || '模式');
+}
+
+function updateSpreadOffsetBtn() {
+  const btn = document.getElementById('btnSpreadOffset');
   if (!btn) return;
-  if (readerState.mode === 'scroll') btn.innerHTML = ico('flow');
-  else if (readerState.mode === 'double') btn.innerHTML = ico('pages');
-  else btn.innerHTML = ico('page');
+  btn.style.display = isDoubleNow() ? '' : 'none';
+  wkSyncSheetRow(btn);
+  setToolBtn(btn, ico('pages'), spreadOffsetOn() ? '首页单排' : '首跨双页');
+}
+
+function toggleSpreadOffset() {
+  if (!readerState) return;
+  const next = spreadOffsetOn() ? '0' : '1';
+  localStorage.setItem('fn_reader_spread_offset', next);
+  updateSpreadOffsetBtn();
+  // 对齐方式变了，把当前页吸附到新跨页的起始页再重绘。
+  readerState.currentPage = alignSpreadStart(readerState.currentPage);
+  if (isDoubleNow()) loadPage();
+}
+
+// 5 档翻页动效：curl 仿真 → spine 书缝 → slide 平移 → cover 覆盖 → none 无。
+const TURN_ANIMS = ['curl', 'spine', 'slide', 'cover', 'none'];
+const TURN_ANIM_LABELS = { curl: '仿真', spine: '书缝', slide: '平移', cover: '覆盖', none: '无' };
+const TURN_ANIM_MS = { curl: 620, spine: 620, slide: 360, cover: 420 };
+
+function getTurnAnim() {
+  const v = localStorage.getItem('fn_reader_anim') || 'curl';
+  return TURN_ANIMS.includes(v) ? v : 'curl';
+}
+
+function prefersReducedMotion() {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+}
+
+function isTurnAnimEnabled() {
+  return isPagedMode() && getTurnAnim() !== 'none' && !prefersReducedMotion();
+}
+
+function updateTurnAnimBtn() {
+  const btn = document.getElementById('btnTurnAnim');
+  if (!btn) return;
+  btn.style.display = isPagedMode() ? '' : 'none';
+  wkSyncSheetRow(btn);
+  setToolBtn(btn, ico('chevron-right'), TURN_ANIM_LABELS[getTurnAnim()]);
+}
+
+function cycleTurnAnim() {
+  if (!readerState) return;
+  const idx = TURN_ANIMS.indexOf(getTurnAnim());
+  const next = TURN_ANIMS[(idx + 1) % TURN_ANIMS.length];
+  localStorage.setItem('fn_reader_anim', next);
+  updateTurnAnimBtn();
+  showZoomIndicator('翻页动效：' + TURN_ANIM_LABELS[next]);
 }
 
 function updateDirectionBtn() {
-  const btn = document.getElementById('btnDirection');
-  if (btn) btn.innerHTML = readerState.direction === 'rtl' ? ico('arrow-left') : ico('swap');
+  setToolBtn(document.getElementById('btnDirection'),
+    readerState.direction === 'rtl' ? ico('arrow-left') : ico('swap'), '方向');
 }
 
-function saveProgress() {
-  if (!readerState) return;
-  ComicAPI.saveProgress(
-    readerState.comic.id,
-    readerState.currentPage,
-    readerState.totalPages
-  ).catch(() => {});
+const PENDING_PROG_KEY = 'fn_pending_progress';
+let _progTimer = null;
+let _progInFlight = false;
+let _progQueued = null;
+
+function _saveOfflineProgress(payload) {
+  try {
+    const map = JSON.parse(localStorage.getItem(PENDING_PROG_KEY) || '{}');
+    if (map && typeof map === 'object') {
+      map[payload.id] = { page: payload.page, totalPages: payload.totalPages, seconds: payload.seconds, ts: Date.now() };
+      localStorage.setItem(PENDING_PROG_KEY, JSON.stringify(map));
+    }
+  } catch {}
 }
+
+function _clearOfflineProgress(id) {
+  try {
+    const map = JSON.parse(localStorage.getItem(PENDING_PROG_KEY) || '{}');
+    if (map && map[id]) {
+      delete map[id];
+      localStorage.setItem(PENDING_PROG_KEY, JSON.stringify(map));
+    }
+  } catch {}
+}
+
+function _flushPendingOfflineProgress() {
+  try {
+    const map = JSON.parse(localStorage.getItem(PENDING_PROG_KEY) || '{}');
+    if (!map || typeof map !== 'object') return;
+    for (const [id, v] of Object.entries(map)) {
+      if (!v || !v.page) continue;
+      ComicAPI.saveProgress(id, v.page, v.totalPages || 0, v.seconds || 0)
+        .then(() => _clearOfflineProgress(id))
+        .catch(() => {});
+    }
+  } catch {}
+}
+
+async function _dispatchProgressFlush() {
+  if (_progInFlight || !_progQueued) return;
+  _progInFlight = true;
+  const payload = _progQueued;
+  _progQueued = null;
+  try {
+    await ComicAPI.saveProgress(payload.id, payload.page, payload.totalPages, payload.seconds);
+    _clearOfflineProgress(payload.id);
+  } catch {
+    _saveOfflineProgress(payload);
+  } finally {
+    _progInFlight = false;
+    if (_progQueued) _dispatchProgressFlush();
+  }
+}
+
+function saveProgress(immediate = false) {
+  if (!readerState || !readerState.comic || readerState.comic.online) return;
+  const pageToSave = readerState.lastGoodPage || readerState.currentPage;
+  const now = Date.now();
+  const elapsed = readerState.sessionStartedAt ? Math.max(0, (now - readerState.sessionStartedAt) / 1000) : 0;
+  readerState.sessionStartedAt = now;
+  const addSec = Math.min(1800, Math.round(elapsed));
+  const prevSec = (_progQueued && _progQueued.id === readerState.comic.id) ? (_progQueued.seconds || 0) : 0;
+  _progQueued = {
+    id: readerState.comic.id,
+    page: pageToSave,
+    totalPages: readerState.totalPages || 0,
+    seconds: Math.min(1800, prevSec + addSec),
+  };
+  if (immediate) {
+    if (_progTimer) { clearTimeout(_progTimer); _progTimer = null; }
+    _dispatchProgressFlush();
+    return;
+  }
+  if (_progTimer) clearTimeout(_progTimer);
+  _progTimer = setTimeout(() => {
+    _progTimer = null;
+    _dispatchProgressFlush();
+  }, 700);
+}
+
+window.addEventListener('pagehide', () => {
+  if (_progTimer) { clearTimeout(_progTimer); _progTimer = null; }
+  let payload = _progQueued;
+  if (!payload && readerState && readerState.comic && !readerState.comic.online) {
+    const now = Date.now();
+    const elapsed = readerState.sessionStartedAt ? Math.max(0, (now - readerState.sessionStartedAt) / 1000) : 0;
+    payload = {
+      id: readerState.comic.id,
+      page: readerState.lastGoodPage || readerState.currentPage,
+      totalPages: readerState.totalPages || 0,
+      seconds: Math.min(1800, Math.round(elapsed)),
+    };
+  }
+  if (payload && payload.id && payload.page) {
+    _progQueued = null;
+    try {
+      fetch(`${API_BASE}/api/comic/${encodeURIComponent(payload.id)}/progress`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'comic-reader' },
+        body: JSON.stringify({ page: payload.page, totalPages: payload.totalPages || 0, seconds: payload.seconds || 0 })
+      }).catch(() => {});
+    } catch {}
+  }
+});
 
 function toggleBookmark() {
   readerState.bookmarked = !readerState.bookmarked;
@@ -587,14 +1470,24 @@ function toggleBookmark() {
 }
 
 function toggleMode() {
-  if (readerState.mode === 'scroll') {
-    readerState.mode = 'single';
-  } else if (readerState.mode === 'single') {
-    readerState.mode = 'double';
-  } else {
-    readerState.mode = 'scroll';
+  if (!readerState || !readerState.comic) return;
+  const isPdf = readerState.comic.ext === 'pdf';
+  const isMobile = window.innerWidth < 500;
+  const order = isPdf
+    ? (isMobile ? ['single', 'scroll'] : ['single', 'double', 'scroll'])
+    : (isMobile ? ['single'] : ['single', 'double']);
+  if (order.length <= 1) {
+    readerState.mode = order[0];
+    if (typeof toast === 'function') toast('当前格式在手机端仅支持单页阅读');
+    return;
   }
+  const idx = order.indexOf(readerState.mode);
+  readerState.mode = order[(idx + 1) % order.length];
+  // 宽屏记住用户主动选择的模式；手机端不写，避免污染桌面偏好。
+  if (window.innerWidth >= 960) localStorage.setItem('fn_reader_mode', readerState.mode);
+  if (readerState.mode === 'double') readerState.currentPage = alignSpreadStart(readerState.currentPage);
 
+  cancelTurnAnimation();
   if (readerState.scrollObserver) readerState.scrollObserver.disconnect();
   readerState.renderedPages.clear();
 
@@ -615,8 +1508,11 @@ function toggleDirection() {
   } else {
     viewport.classList.remove('rtl');
   }
+  const stage = document.getElementById('readerBookStage');
+  if (stage) stage.classList.toggle('rtl', readerState.direction === 'rtl');
 
-  if (readerState.comic.ext === 'pdf' && readerState.mode === 'double') {
+  // 双页并排时页序随方向变化，需要重排。
+  if (isDoubleNow()) {
     loadPage();
   }
 }
@@ -653,12 +1549,14 @@ function releasePdfDoc() {
   pdfDoc = null;
 }
 
-function closeReader() {
+function _coreCloseReader() {
   const closingId = readerState ? readerState.comic.id : null;
   const wasOnline = !!(readerState && readerState.comic.online);
-  if (!wasOnline) saveProgress();
+  if (!wasOnline) saveProgress(true);
   if (readerState && readerState.scrollObserver) readerState.scrollObserver.disconnect();
   if (typeof removeFloatingBackButton === 'function') removeFloatingBackButton();
+  cancelTurnAnimation();
+  clearTimeout(_stageResizeTimer);
   releasePdfDoc();
   pdfState = null;
   readerState = null;
@@ -666,6 +1564,7 @@ function closeReader() {
   const container = document.getElementById('reader');
   container.style.display = 'none';
   container.innerHTML = '';
+  delete container.dataset.theme;
   document.body.classList.remove('reader-mode');
 
   if (wasOnline) {
@@ -676,15 +1575,237 @@ function closeReader() {
 
   window._libraryNeedsRefresh = true;
 
-  try {
-    const backTab = closingId && typeof showDetailForComic === 'function' ? 'detail' : 'comic';
-    history.replaceState(null, '', '#' + backTab);
-  } catch (e) {}
+// No history juggling here: switchPage() replaces the #reader entry itself when closing,
+// so the entry count stays the same and one back press leaves the book.
   if (closingId && typeof showDetailForComic === 'function') showDetailForComic(closingId);
-  else loadLibraryData();
+  else {
+    try { history.replaceState(null, '', '#comic'); } catch (e) {}
+    loadLibraryData();
+  }
 }
 
-window.__coreCloseReader = closeReader;
+window.__coreCloseReader = _coreCloseReader;
+if (typeof window.closeReaderFast === 'function') window.closeReader = window.closeReaderFast;
+else window.closeReader = _coreCloseReader;
+
+/* ---------- 翻页动效引擎：离屏 canvas 快照（不走 toDataURL）+ 5 档动画 ---------- */
+let _turnTimer = null;
+
+// 取消当前动画并作废所有挂起的定时器；seq 递增让旧的 animationend/timeout 回调自动失效。
+function cancelTurnAnimation() {
+  readerState && readerState.turnSeq++;
+  if (_turnTimer) { clearTimeout(_turnTimer); _turnTimer = null; }
+  document.querySelectorAll('.reader-turn-overlay').forEach(el => el.remove());
+  const st = document.getElementById('readerBookStage');
+  if (st) { st.classList.remove('turn-enter'); delete st.dataset.enter; }
+}
+
+function setBox(el, r) {
+  el.style.left = r.left + 'px';
+  el.style.top = r.top + 'px';
+  el.style.width = r.width + 'px';
+  el.style.height = r.height + 'px';
+}
+
+// 在清空舞台前，把当前可见的 <canvas>/<img> 直接 drawImage 到离屏画布。
+// 返回页面几何信息 + 按需栅格化函数；没有任何可见页时返回 null。
+function captureStageSnapshot() {
+  const stage = document.getElementById('readerBookStage');
+  const viewport = document.getElementById('readerViewport');
+  if (!stage || !viewport || !stage.isConnected) return null;
+  // 上一轮新页推入动画先归位，否则量到的是中途位置。
+  stage.classList.remove('turn-enter');
+  const vr = viewport.getBoundingClientRect();
+  const els = Array.from(stage.querySelectorAll('canvas, img.page-image')).filter(el => {
+    if (el.tagName === 'IMG' && !(el.complete && el.naturalWidth > 0)) return false;
+    return el.offsetWidth > 4 && el.offsetHeight > 4;
+  });
+  if (!els.length) return null;
+  const pages = els.map(el => {
+    const r = el.getBoundingClientRect();
+    return { el, rect: { left: r.left - vr.left, top: r.top - vr.top, width: r.width, height: r.height } };
+  });
+  let l = Infinity, t = Infinity, rt = -Infinity, b = -Infinity;
+  for (const p of pages) {
+    l = Math.min(l, p.rect.left); t = Math.min(t, p.rect.top);
+    rt = Math.max(rt, p.rect.left + p.rect.width); b = Math.max(b, p.rect.top + p.rect.height);
+  }
+  const full = { left: l, top: t, width: rt - l, height: b - t };
+  if (full.width < 4 || full.height < 4) return null;
+
+  const rasterize = (rect) => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.scale(dpr, dpr);
+    try {
+      for (const p of pages) {
+        const x = p.rect.left - rect.left, y = p.rect.top - rect.top;
+        if (x + p.rect.width <= 0 || y + p.rect.height <= 0 || x >= rect.width || y >= rect.height) continue;
+        ctx.drawImage(p.el, x, y, p.rect.width, p.rect.height);
+      }
+    } catch (e) { return null; }
+    return canvas;
+  };
+  return { pages, full, rasterize };
+}
+
+function playTurnAnimation(snap, dir) {
+  const viewport = document.getElementById('readerViewport');
+  const stage = document.getElementById('readerBookStage');
+  if (!viewport || !stage || !snap) return;
+  const anim = getTurnAnim();
+  if (anim === 'none' || prefersReducedMotion()) return;
+  cancelTurnAnimation();
+  void stage.offsetWidth; // 强制回流，让同帧内重新添加的 turn-enter 能重新播放
+
+  const forward = dir === 'next';
+  const rtl = readerState.direction === 'rtl';
+  // 书缝轴：向前翻（ltr）绕左边缘，向后翻绕右边缘；镜像阅读方向时对调。
+  const hingeLeft = forward !== rtl;
+  const hinge = hingeLeft ? 'left' : 'right';
+  const double = snap.pages.length === 2;
+  // curl / spine 在对页下只翻"靠书缝那一页"，其余整跨一起动。
+  const halfLeaf = double && (anim === 'curl' || anim === 'spine');
+  const sorted = snap.pages.slice().sort((a, b) => a.rect.left - b.rect.left);
+  const leftPage = sorted[0], rightPage = sorted[sorted.length - 1];
+  const turned = halfLeaf ? (hingeLeft ? rightPage : leftPage) : null;
+  const other = halfLeaf ? (hingeLeft ? leftPage : rightPage) : null;
+  const leafRect = halfLeaf ? turned.rect : snap.full;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'reader-turn-overlay';
+  overlay.id = 'readerTurnOverlay';
+  overlay.dataset.anim = anim;
+  overlay.dataset.dir = dir;
+  overlay.dataset.hinge = hinge;
+  overlay.setAttribute('aria-hidden', 'true');
+
+  const mk = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
+
+  // 底层新页上的投射阴影：书缝侧最深的 .turn-cast-shadow；翻页落下的另一页用 .far 反向。
+  const shadows = [];
+  for (const [r, far] of [[leafRect, false], [other && other.rect, true]]) {
+    if (!r) continue;
+    const s = mk('turn-cast-shadow' + (far ? ' far' : ''));
+    setBox(s, r);
+    shadows.push(s);
+  }
+  const spine = mk('turn-spine-shadow');
+  setBox(spine, { left: hingeLeft ? leafRect.left : leafRect.left + leafRect.width - 18, top: leafRect.top, width: 18, height: leafRect.height });
+
+  const leaf = mk('turn-leaf');
+  setBox(leaf, leafRect);
+  const canvas = snap.rasterize(leafRect);
+  if (!canvas) return;
+  canvas.className = 'turn-snapshot';
+  leaf.appendChild(mk('turn-paper-back'));
+  leaf.appendChild(canvas);
+  leaf.appendChild(mk('turn-curl-highlight'));
+  overlay.appendChild(spine);
+  shadows.forEach(s => overlay.appendChild(s));
+  overlay.appendChild(leaf);
+  viewport.appendChild(overlay);
+
+  const ms = TURN_ANIM_MS[anim] || 500;
+  overlay.style.setProperty('--turn-ms', ms + 'ms');
+  const seq = ++readerState.turnSeq;
+  const done = () => { if (readerState && seq === readerState.turnSeq) cancelTurnAnimation(); };
+  leaf.addEventListener('animationend', (e) => { if (e.target === leaf) done(); });
+  _turnTimer = setTimeout(done, ms + 120);
+
+  // 新页推入（平移 / 向前覆盖）由真实舞台承担：translate3d 硬件加速，边缘带 .reader-stage-shadow。
+  const stageEnter = anim === 'slide' || (anim === 'cover' && forward);
+  if (stageEnter) {
+    stage.dataset.enter = hingeLeft ? 'right' : 'left';
+    stage.style.setProperty('--enter-ms', ms + 'ms');
+    const sh = stage.querySelector('.reader-stage-shadow');
+    if (sh) { sh.dataset.side = 'left'; layoutStageChrome(stage); }
+    stage.classList.add('turn-enter');
+  }
+}
+
+/* ---------- 跟手拖拽翻页（single / double） ---------- */
+const DRAG_THRESHOLD = 48;
+
+function applyStageDrag(dx) {
+  const stage = document.getElementById('readerBookStage');
+  if (!stage) return;
+  stage.classList.add('is-dragging');
+  const tilt = Math.max(-2, Math.min(2, dx * 0.012));
+  stage.style.transition = 'none';
+  stage.style.transform = `translate3d(${dx * 0.3}px, 0, 0) rotate(${tilt}deg)`;
+  stage.style.setProperty('--drag', Math.min(Math.abs(dx), 160));
+  // 折角阴影留在拖动的"拖尾"侧。
+  const side = dx < 0 ? 'right' : 'left';
+  const sh = stage.querySelector('.reader-stage-shadow');
+  if (sh && sh.dataset.side !== side) { sh.dataset.side = side; layoutStageChrome(stage); }
+}
+
+function resetStageDrag(animated) {
+  const stage = document.getElementById('readerBookStage');
+  if (!stage) return;
+  stage.classList.remove('is-dragging');
+  stage.style.transition = animated ? 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+  stage.style.transform = '';
+  stage.style.setProperty('--drag', 0);
+}
+
+// 绑定在 .reader-viewport 上：该元素随 buildReaderUI 重建，天然不会重复绑定或泄漏。
+function bindStageGestures(vp) {
+  if (!vp || vp.__dragBound) return;
+  vp.__dragBound = true;
+  let g = null;
+
+  vp.addEventListener('pointerdown', (e) => {
+    if (!readerState || !isPagedMode()) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('button, input, .reader-topbar, .reader-bottombar, .wk-reader-sheet, .wk-reader-pill, .wk-reader-scrubber')) return;
+    g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dragging: false };
+  });
+
+  vp.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    if (!g.dragging) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      // 纵向意图（滚动/系统手势）不接管。
+      if (Math.abs(dy) > Math.abs(dx) * 1.2) { g = null; return; }
+      g.dragging = true;
+      cancelTurnAnimation();
+      try { vp.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    g.dx = dx;
+    applyStageDrag(dx);
+  });
+
+  const finish = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = g.dx, wasDragging = g.dragging;
+    g = null;
+    if (!wasDragging || !readerState) return;
+    // 吞掉随后的 click（tap-zone 翻页 / 工具栏显隐）。
+    readerState._suppressClickUntil = Date.now() + 400;
+    resetStageDrag(Math.abs(dx) <= DRAG_THRESHOLD);
+    if (Math.abs(dx) > DRAG_THRESHOLD) {
+      const forward = dx < 0;
+      if (forward !== (readerState.direction === 'rtl')) nextPage(); else prevPage();
+    }
+  };
+  vp.addEventListener('pointerup', finish);
+  vp.addEventListener('pointercancel', finish);
+
+  vp.addEventListener('click', (e) => {
+    if (readerState && readerState._suppressClickUntil > Date.now()) {
+      readerState._suppressClickUntil = 0;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, true);
+}
 
 let touchState = {
   active: false, startDist: 0, startZoom: '',
@@ -808,6 +1929,10 @@ function zoomLabel(z) {
 
 document.addEventListener('keydown', (e) => {
   if (!readerState) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, [contenteditable]')) return;
+  // wenku 浮动设置卡 / 拖条获得焦点时，方向键交给控件本身（apple 模式下无此 DOM，行为不变）。
+  if (t && t.closest && t.closest('.wk-reader-sheet, .wk-reader-scrubber')) return;
 
   switch (e.key) {
     case 'ArrowRight':
@@ -836,6 +1961,8 @@ document.addEventListener('keydown', (e) => {
       toggleMode();
       break;
     case 'Escape':
+      // wenku：先收起浮动设置卡 / 拖条，再退出阅读器。
+      if (wkSheetOpen() || wkScrubOpen()) { wkSheetToggle(false); wkScrubToggle(false); break; }
       closeReader();
       break;
     case '+':
@@ -876,18 +2003,25 @@ function toggleFullscreen() {
 
 document.addEventListener('click', (e) => {
   if (!readerState) return;
-  if (e.target.closest('button') || e.target.closest('input')) return;
+  if (e.target.closest('button, input, .wk-reader-sheet, .wk-reader-pill, .wk-reader-scrubber')) return;
 
   readerState.controlsVisible = !readerState.controlsVisible;
   const topbar = document.getElementById('readerTopbar');
   const bottombar = document.getElementById('readerBottombar');
+  // wenku 模式下的底部胶囊随其它 chrome 一起显隐。
+  const pill = document.getElementById('wkReaderPill');
   if (readerState.controlsVisible) {
     topbar?.classList.remove('hidden');
     bottombar?.classList.remove('hidden');
+    if (pill) pill.classList.remove('hidden');
     if (typeof setFloatingBackVisible === 'function') setFloatingBackVisible(false);
   } else {
     topbar?.classList.add('hidden');
     bottombar?.classList.add('hidden');
+    if (pill) pill.classList.add('hidden');
+    // chrome 隐藏时同步收起浮动设置卡与拖条。
+    wkSheetToggle(false);
+    wkScrubToggle(false);
     if (typeof setFloatingBackVisible === 'function') setFloatingBackVisible(true);
   }
 });
@@ -929,6 +2063,11 @@ function ensurePdfJs() {
 let epubState = null;
 
 async function openEpubReader(comic) {
+  if (typeof window.__cancelReaderTeardown === 'function') window.__cancelReaderTeardown();
+  window._epubCloseToken = (window._epubCloseToken || 0) + 1;
+  const _re = document.getElementById('reader');
+  if (_re) { _re.classList.remove('exiting'); _re.style.transform = ''; }
+  cancelTurnAnimation();
   let toc = [];
   try {
     const res = await api(`/api/comic/${comic.id}/epub/toc`);
@@ -938,14 +2077,20 @@ async function openEpubReader(comic) {
     console.error('EPUB TOC load failed:', err);
   }
 
+  const outerTheme = (document.body.dataset.theme || document.documentElement.getAttribute('data-theme') || 'dark');
+  const isWenku = document.body.dataset.design === 'wenku';
   epubState = {
     comic,
     toc,
     currentChapter: 0,
-    fontSize: 18,
-    lineHeight: 1.8,
-    fontFamily: 'serif',
-    theme: 'dark',
+    fontSize: parseInt(localStorage.getItem('fn_epub_font_size'), 10) || 18,
+    lineHeight: parseFloat(localStorage.getItem('fn_epub_line_height')) || 1.8,
+    // 文库风（reader.png）正文为现代无衬线；apple 保持宋体默认。
+    fontFamily: isWenku ? 'sans' : 'serif',
+    // 主题：有手选用手选；wenku 奶白/深墨档案风下按外层明暗自动选 milk / archive-dark。
+    theme: epubPickInitialTheme(isWenku, outerTheme),
+    writingMode: localStorage.getItem('fn_epub_writing_mode') === 'vertical-rl' ? 'vertical-rl' : 'horizontal-tb',
+    margin: ['compact', 'normal', 'wide'].includes(localStorage.getItem('fn_epub_margin')) ? localStorage.getItem('fn_epub_margin') : 'normal',
     sidebarOpen: false,
     controlsVisible: true,
     annotations: [],
@@ -967,9 +2112,94 @@ async function openEpubReader(comic) {
   loadEpubChapter();
 }
 
+// EPUB 设置卡：原顶栏 / 底栏的全部快捷功能都在这里（按钮与标签 ID 与 apple 模式一致）。
+function wkEpubSheetHtml() {
+  const s = epubState;
+  const row = wkSheetRow;
+  return `
+    <div class="wk-sheet-sec">
+      <div class="wk-sheet-title">Typography · 排版</div>
+      ${row('字号', `<div class="wk-sheet-group"><button class="tool-btn" onclick="epubFontSize(-2)" title="减小字号">A−</button><span class="wk-sheet-val" id="epubFontLabel">${s.fontSize}px</span><button class="tool-btn" onclick="epubFontSize(2)" title="增大字号">A+</button></div>`)}
+      ${row('行距', `<div class="wk-sheet-group"><button class="tool-btn" onclick="epubLineHeight(-0.2)" title="减小行距">−</button><span class="wk-sheet-val" id="epubLineLabel">${s.lineHeight.toFixed(1)}</span><button class="tool-btn" onclick="epubLineHeight(0.2)" title="增大行距">+</button></div>`)}
+      ${row('字体', `<button class="tool-btn" id="epubFontBtn" onclick="epubCycleFont()" title="字体">${EPUB_FONT_LABELS[EPUB_FONTS.indexOf(s.fontFamily)] || EPUB_FONT_LABELS[0]}</button>`)}
+      ${row('主题', `<button class="tool-btn" id="epubThemeBtn" onclick="epubCycleTheme()" title="主题">${epubThemeIcon(s.theme)}</button>`)}
+      ${row('排版', `<button class="tool-btn" id="epubDirBtn" onclick="epubToggleWritingMode()" title="横排 / 竖排">${s.writingMode === 'vertical-rl' ? '竖排' : '横排'}</button>`)}
+      ${row('页边距', `<button class="tool-btn" id="epubMarginBtn" onclick="epubCycleMargin()" title="页边距">${(EPUB_MARGINS[s.margin] || EPUB_MARGINS.normal).label}</button>`)}
+    </div>
+    <div class="wk-sheet-sec">
+      <div class="wk-sheet-title">Book · 书籍</div>
+      ${row('收藏', `<button class="tool-btn" id="epubBtnBookmark" onclick="epubToggleBookmark()" title="收藏">${ico('star-o')}</button>`)}
+      ${row('目录', `<button class="tool-btn" onclick="epubToggleSidebar()" title="目录">${ico('menu')}<span class="tool-label">目录</span></button>`)}
+      ${row('AI 总结', `<button class="tool-btn" id="epubBtnSum" onclick="epubShowSummary()" title="AI 章节总结">AI</button>`)}
+      ${row('批注', `<button class="tool-btn" id="epubBtnAnnot" onclick="epubShowAnnotations()" title="批注">${ico('pen')}<span class="annot-badge" id="epubAnnotBadge"></span><span class="tool-label">批注</span></button>`)}
+    </div>`;
+}
+
+// EPUB 阅读器：悬浮顶栏（‹ / 书名 / AA）+ 正文 + 设置卡 + 章节拖条 + 底部胶囊
+function wkEpubReaderHtml() {
+  const s = epubState;
+  const chapters = Math.max(1, s.toc.length);
+  return `
+    <div class="epub-reader" id="epubReader">
+      <div class="epub-topbar" id="epubTopbar">
+        <button class="back-btn" onclick="closeEpubReader()" title="返回" aria-label="返回">‹</button>
+        <div class="wk-reader-center wk-reader-only">
+          <span class="wk-reader-title">${escHtml(s.comic.name)}</span>
+          <span class="wk-reader-sub">${wkReaderCode(s.comic)}</span>
+        </div>
+        <button class="wk-reader-aa wk-reader-only" id="epubBtnAA" onclick="wkSheetToggle()" title="阅读设置" aria-label="阅读设置" aria-expanded="false" aria-controls="wkReaderSheet">AA</button>
+      </div>
+      <div class="epub-body">
+        <div class="epub-sidebar" id="epubSidebar">
+          <div class="epub-sidebar-header">
+            <span class="epub-tabs">
+              <a class="epub-tab active" id="epubTabToc" onclick="epubSwitchTab('toc')">目录</a>
+              <a class="epub-tab" id="epubTabSum" onclick="epubSwitchTab('sum')">总结</a>
+              <a class="epub-tab" id="epubTabNote" onclick="epubSwitchTab('note')">批注</a>
+            </span>
+            <button class="tool-btn" onclick="epubToggleSidebar()">${ico('x')}</button>
+          </div>
+          <div class="epub-toc" id="epubToc"></div>
+          <div class="epub-summary" id="epubSummary" style="display:none"></div>
+          <div class="epub-notes" id="epubNotes" style="display:none"></div>
+        </div>
+        <div class="epub-content-wrapper" id="epubContentWrapper">
+          <div class="epub-tap-zone prev" onclick="epubPrevChapter()"></div>
+          <div class="epub-content"><iframe id="epubFrame" sandbox="allow-same-origin" style="width:100%;height:100%;border:none;"></iframe></div>
+          <div class="epub-tap-zone next" onclick="epubNextChapter()"></div>
+        </div>
+      </div>
+      <div class="annot-toolbar" id="annotToolbar" style="display:none"></div>
+      <div class="annot-editor" id="annotEditor" style="display:none">
+        <div class="annot-editor-quote" id="annotQuote"></div>
+        <textarea id="annotInput" placeholder="写点什么…（可留空，仅高亮）"></textarea>
+        <div class="annot-editor-actions">
+          <button class="annot-btn danger" id="annotDelBtn" onclick="annotDeleteCurrent()" style="display:none">删除高亮</button>
+          <span style="flex:1"></span>
+          <button class="annot-btn" onclick="annotCancel()">取消</button>
+          <button class="annot-btn primary" onclick="annotSave()">保存</button>
+        </div>
+      </div>
+      <div class="wk-reader-sheet wk-reader-only" id="wkReaderSheet" role="dialog" aria-label="阅读设置">
+        ${wkEpubSheetHtml()}
+      </div>
+      <div class="wk-reader-scrubber wk-reader-only" id="wkReaderScrubber" role="group" aria-label="章节跳转">
+        <div class="wk-scrub-head"><span>CHAPTERS</span><span class="wk-scrub-label" id="wkScrubberLabel"></span><button class="wk-scrub-jump" onclick="wkEpubGoChapter(${s.toc.length - 1})" title="跳至末章">末章 ↧</button></div>
+        <input type="range" class="wk-scrub-range" id="wkScrubberRange" min="1" max="${chapters}" value="${s.currentChapter + 1}" oninput="wkScrubPreview(this.value)" onchange="wkEpubScrubCommit(this.value)" aria-label="章节">
+      </div>
+      <div class="wk-reader-pill wk-reader-only" id="wkReaderPill">
+        <button class="wk-pill-btn" onclick="epubPrevChapter()" title="上一章" aria-label="上一章">←</button>
+        <button class="wk-pill-page" id="wkPillPage" onclick="wkScrubToggle()" aria-expanded="false" aria-controls="wkReaderScrubber" title="章节跳转">${ico('book', 'wk-pill-ico')}<span class="wk-pill-label" id="epubProgress"></span><i class="wk-pill-line"></i></button>
+        <button class="wk-pill-btn" onclick="epubNextChapter()" title="下一章" aria-label="下一章">→</button>
+      </div>
+    </div>
+  `;
+}
+
 function buildEpubUI() {
   const container = document.getElementById('reader');
-  container.innerHTML = `
+  // wenku 模式渲染极简悬浮三件套；apple 模式沿用原工具栏模板（一字不改）。
+  container.innerHTML = wkReaderOn() ? wkEpubReaderHtml() : `
     <div class="epub-reader" id="epubReader">
       <div class="epub-topbar" id="epubTopbar">
         <button class="back-btn" onclick="closeEpubReader()" title="返回">←</button>
@@ -1013,15 +2243,18 @@ function buildEpubUI() {
       </div>
       <div class="epub-bottombar" id="epubBottombar">
         <button class="bottombar-btn" onclick="epubFontSize(-2)">A-</button>
-        <span class="epub-font-label" id="epubFontLabel">18px</span>
+        <span class="epub-font-label" id="epubFontLabel">${epubState.fontSize}px</span>
         <button class="bottombar-btn" onclick="epubFontSize(2)">A+</button>
         <span class="epub-sep">|</span>
         <button class="bottombar-btn" onclick="epubLineHeight(-0.2)">${ico('v-arrows')}-</button>
-        <span class="epub-font-label" id="epubLineLabel">1.8</span>
+        <span class="epub-font-label" id="epubLineLabel">${epubState.lineHeight.toFixed(1)}</span>
         <button class="bottombar-btn" onclick="epubLineHeight(0.2)">${ico('v-arrows')}+</button>
         <span class="epub-sep">|</span>
-        <button class="bottombar-btn" onclick="epubCycleFont()" id="epubFontBtn" title="字体">f</button>
+        <button class="bottombar-btn" onclick="epubCycleFont()" id="epubFontBtn" title="字体">宋体</button>
         <button class="bottombar-btn" onclick="epubCycleTheme()" id="epubThemeBtn" title="主题">${ico('contrast')}</button>
+        <span class="epub-sep">|</span>
+        <button class="bottombar-btn" onclick="epubToggleWritingMode()" id="epubDirBtn" title="横排 / 竖排">横排</button>
+        <button class="bottombar-btn" onclick="epubCycleMargin()" id="epubMarginBtn" title="页边距">标距</button>
         <span style="flex:1"></span>
         <div class="epub-progress" id="epubProgress"></div>
         <button class="bottombar-btn" onclick="epubPrevChapter()">${ico('chevron-left')}</button>
@@ -1029,8 +2262,18 @@ function buildEpubUI() {
       </div>
     </div>
   `;
+  const _enteringEpub = container.style.display !== 'flex';
   container.style.display = 'flex';
+  if (_enteringEpub && !(matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    container.classList.remove('exiting');
+    container.classList.add('entering');
+    setTimeout(() => container.classList.remove('entering'), 240);
+  }
   document.body.classList.add('reader-mode');
+  container.dataset.theme = epubState.theme;
+  updateEpubThemeBtn();
+  updateEpubDirBtn();
+  updateEpubMarginBtn();
   renderEpubToc();
 }
 
@@ -1051,11 +2294,16 @@ async function loadEpubChapter() {
   const chapter = epubState.toc[epubState.currentChapter];
   if (!chapter) return;
 
-  document.getElementById('epubChapterInfo').textContent = `${epubState.currentChapter + 1} / ${epubState.toc.length}`;
-  document.getElementById('epubProgress').textContent = `${epubState.currentChapter + 1} / ${epubState.toc.length}`;
+  const chapterInfo = document.getElementById('epubChapterInfo');
+  if (chapterInfo) chapterInfo.textContent = `${epubState.currentChapter + 1} / ${epubState.toc.length}`;
+  const progress = document.getElementById('epubProgress');
+  if (progress) progress.textContent = `${epubState.currentChapter + 1} / ${epubState.toc.length}`;
+  // wenku 章节拖条同步
+  wkSyncScrubber(epubState.currentChapter + 1, epubState.toc.length);
 
   const frame = document.getElementById('epubFrame');
-  frame.onload = () => { annotAttachFrame(); annotApplyHighlights(); };
+  // 每次章节文档换新都要把字号/行距/字体/主题/横竖排/边距重新同步进去。
+  frame.onload = () => { epubSyncFrameStyles(); annotAttachFrame(); annotApplyHighlights(); };
   try {
     const res = await api(`/api/comic/${epubState.comic.id}/epub/chapter/${epubState.currentChapter}`);
     const html = await res.text();
@@ -1080,39 +2328,168 @@ function epubToggleSidebar() { epubState.sidebarOpen = !epubState.sidebarOpen; d
 function epubFontSize(delta) {
   epubState.fontSize = Math.max(10, Math.min(36, epubState.fontSize + delta));
   document.getElementById('epubFontLabel').textContent = epubState.fontSize + 'px';
+  localStorage.setItem('fn_epub_font_size', String(epubState.fontSize));
   postEpubMsg({ type: 'fontSize', value: epubState.fontSize });
+  epubSyncFrameStyles();
 }
 
 function epubLineHeight(delta) {
   epubState.lineHeight = Math.max(1.0, Math.min(3.0, +(epubState.lineHeight + delta).toFixed(1)));
   document.getElementById('epubLineLabel').textContent = epubState.lineHeight.toFixed(1);
+  localStorage.setItem('fn_epub_line_height', String(epubState.lineHeight));
   postEpubMsg({ type: 'lineHeight', value: epubState.lineHeight });
+  epubSyncFrameStyles();
 }
 
+const EPUB_FONTS = ['serif', 'sans'];
+const EPUB_FONT_NAMES = ['"Iowan Old Style","Noto Serif SC","Source Han Serif SC",Georgia,serif', '-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif'];
+const EPUB_FONT_LABELS = ['宋体', '黑体'];
+
 function epubCycleFont() {
-  const fonts = ['serif', 'sans'];
-  const names = ['"Iowan Old Style","Noto Serif SC",Georgia,serif', '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif'];
-  const labels = ['宋体', '黑体'];
-  const idx = fonts.indexOf(epubState.fontFamily);
-  const next = (idx + 1) % fonts.length;
-  epubState.fontFamily = fonts[next];
-  document.getElementById('epubFontBtn').textContent = labels[next];
-  postEpubMsg({ type: 'fontFamily', value: names[next] });
+  const idx = EPUB_FONTS.indexOf(epubState.fontFamily);
+  const next = (idx + 1) % EPUB_FONTS.length;
+  epubState.fontFamily = EPUB_FONTS[next];
+  document.getElementById('epubFontBtn').textContent = EPUB_FONT_LABELS[next];
+  postEpubMsg({ type: 'fontFamily', value: EPUB_FONT_NAMES[next] });
+  epubSyncFrameStyles();
+}
+
+// 5 档主题：dark / sepia / light / milk（奶白档案）/ archive-dark（深墨）。
+const EPUB_THEMES = ['dark', 'sepia', 'light', 'milk', 'archive-dark'];
+const EPUB_THEME_PALETTE = {
+  'dark':         { bg: '#1a1a22', fg: '#e8e8ec', head: '#f0f0f5', link: '#7b7ae6', quote: '#b0b0ba', rule: 'rgba(255,255,255,0.08)' },
+  'sepia':        { bg: '#f4ecd8', fg: '#3a3226', head: '#2d2519', link: '#8a5a2b', quote: '#6b5d48', rule: 'rgba(58,50,38,0.12)' },
+  'light':        { bg: '#ffffff', fg: '#1c1c1e', head: '#111111', link: '#0a84ff', quote: '#5c5c60', rule: 'rgba(0,0,0,0.08)' },
+  'milk':         { bg: '#F4F3EF', fg: '#1C1B18', head: '#141310', link: '#2D5A5E', quote: '#6E6B63', rule: 'rgba(28,27,24,0.12)' },
+  'archive-dark': { bg: '#191919', fg: '#F2F2F2', head: '#FFFFFF', link: '#8AB4B8', quote: '#B7B7B7', rule: 'rgba(242,242,242,0.12)' },
+};
+
+function epubPickInitialTheme(isWenku, outerTheme) {
+  const saved = localStorage.getItem('fn_epub_theme');
+  if (EPUB_THEMES.includes(saved)) return saved;
+  if (isWenku) return outerTheme === 'light' ? 'milk' : 'archive-dark';
+  return 'dark';
+}
+
+function epubThemeIcon(theme) {
+  return { dark: ico('moon'), sepia: ico('contrast'), light: ico('sun'), milk: ico('book'), 'archive-dark': ico('moon') }[theme] || ico('contrast');
+}
+
+function updateEpubThemeBtn() {
+  const btn = document.getElementById('epubThemeBtn');
+  if (btn) btn.innerHTML = epubThemeIcon(epubState.theme);
+  const c = document.getElementById('reader');
+  if (c) c.dataset.theme = epubState.theme;
 }
 
 function epubCycleTheme() {
-  const themes = ['dark', 'sepia', 'light'];
-  const icons = { dark: ico('moon'), sepia: ico('contrast'), light: ico('sun') };
-  const idx = themes.indexOf(epubState.theme);
-  epubState.theme = themes[(idx + 1) % themes.length];
-  document.getElementById('epubThemeBtn').innerHTML = icons[epubState.theme];
+  const idx = EPUB_THEMES.indexOf(epubState.theme);
+  epubState.theme = EPUB_THEMES[(idx + 1) % EPUB_THEMES.length];
+  localStorage.setItem('fn_epub_theme', epubState.theme);
+  updateEpubThemeBtn();
   postEpubMsg({ type: 'theme', value: epubState.theme });
+  epubSyncFrameStyles();
+}
+
+const EPUB_MARGINS = {
+  compact: { h: 14, v: 10, label: '窄距' },
+  normal:  { h: 24, v: 16, label: '标距' },
+  wide:    { h: 56, v: 32, label: '宽距' },
+};
+const EPUB_MARGIN_ORDER = ['compact', 'normal', 'wide'];
+
+function updateEpubMarginBtn() {
+  const btn = document.getElementById('epubMarginBtn');
+  if (btn) btn.textContent = (EPUB_MARGINS[epubState.margin] || EPUB_MARGINS.normal).label;
+}
+
+function epubCycleMargin() {
+  if (!epubState) return;
+  const idx = EPUB_MARGIN_ORDER.indexOf(epubState.margin);
+  epubState.margin = EPUB_MARGIN_ORDER[(idx + 1) % EPUB_MARGIN_ORDER.length];
+  localStorage.setItem('fn_epub_margin', epubState.margin);
+  updateEpubMarginBtn();
+  postEpubMsg({ type: 'margin', value: epubState.margin });
+  epubSyncFrameStyles();
+}
+
+function updateEpubDirBtn() {
+  const btn = document.getElementById('epubDirBtn');
+  if (btn) btn.textContent = epubState.writingMode === 'vertical-rl' ? '竖排' : '横排';
+}
+
+function epubToggleWritingMode() {
+  if (!epubState) return;
+  epubState.writingMode = epubState.writingMode === 'vertical-rl' ? 'horizontal-tb' : 'vertical-rl';
+  localStorage.setItem('fn_epub_writing_mode', epubState.writingMode);
+  updateEpubDirBtn();
+  postEpubMsg({ type: 'writingMode', value: epubState.writingMode });
+  epubSyncFrameStyles();
+}
+
+// 把全部阅读偏好写进章节 iframe。iframe 是同源沙箱（sandbox="allow-same-origin"），
+// 内嵌脚本可能不执行，所以这里既 postMessage 兼容原有监听，也直接注入 <style> 保证生效。
+function epubSyncFrameStyles() {
+  if (!epubState) return;
+  const s = epubState;
+  postEpubMsg({ type: 'fontSize', value: s.fontSize });
+  postEpubMsg({ type: 'lineHeight', value: s.lineHeight });
+  postEpubMsg({ type: 'fontFamily', value: EPUB_FONT_NAMES[EPUB_FONTS.indexOf(s.fontFamily)] || EPUB_FONT_NAMES[0] });
+  postEpubMsg({ type: 'theme', value: s.theme });
+  postEpubMsg({ type: 'writingMode', value: s.writingMode });
+  postEpubMsg({ type: 'margin', value: s.margin });
+
+  const p0 = EPUB_THEME_PALETTE[s.theme] || EPUB_THEME_PALETTE.dark;
+  // 文库风下奶白 / 深墨档案主题的链接色跟随当前莫奈主色（html[data-wk-palette]）。
+  let p = p0;
+  if (wkReaderOn() && (s.theme === 'milk' || s.theme === 'archive-dark')) {
+    let accent = '';
+    try { accent = getComputedStyle(document.documentElement).getPropertyValue('--wk-accent').trim(); } catch (e) {}
+    if (accent) p = Object.assign({}, p0, { link: accent });
+  }
+  ['epubReader', 'epubContentWrapper', 'epubFrame'].forEach(id => { const el = document.getElementById(id); if (el) el.style.background = p.bg; });
+  const frame = document.getElementById('epubFrame');
+  if (!frame) return;
+  let doc = null;
+  try { doc = frame.contentDocument; } catch (e) { doc = null; }
+  if (!doc || !doc.head) return;
+  const m = EPUB_MARGINS[s.margin] || EPUB_MARGINS.normal;
+  const vertical = s.writingMode === 'vertical-rl';
+  const font = EPUB_FONT_NAMES[EPUB_FONTS.indexOf(s.fontFamily)] || EPUB_FONT_NAMES[0];
+  const css = `
+    html { background: ${p.bg} !important; ${vertical ? 'overflow-x: auto; overflow-y: hidden;' : ''} }
+    body {
+      font-family: ${font} !important;
+      font-size: ${s.fontSize}px !important;
+      line-height: ${s.lineHeight} !important;
+      background: ${p.bg} !important;
+      color: ${p.fg} !important;
+      writing-mode: ${s.writingMode} !important;
+      padding: ${m.v}px ${m.h}px ${vertical ? m.v : m.v + 76}px !important;
+      box-sizing: border-box;
+      ${vertical
+        ? 'max-width: none !important; min-width: 100% !important; width: auto !important; height: 100vh !important; max-height: 100vh !important; margin: 0 !important;'
+        : 'max-width: 720px !important; width: auto !important; height: auto !important; margin: 0 auto !important;'}
+    }
+    h1, h2, h3, h4, h5, h6 { color: ${p.head} !important; }
+    a { color: ${p.link} !important; }
+    blockquote { color: ${p.quote} !important; border-left-color: ${p.link}55 !important; }
+    hr { border-top-color: ${p.rule} !important; }
+    img { max-width: 100%; max-height: ${vertical ? 'none' : '80vh'}; height: auto; }
+  `;
+  let style = doc.getElementById('reader-user-style');
+  if (!style) {
+    style = doc.createElement('style');
+    style.id = 'reader-user-style';
+    doc.head.appendChild(style);
+  }
+  if (style.textContent !== css) style.textContent = css;
 }
 
 function postEpubMsg(msg) {
   const frame = document.getElementById('epubFrame');
   if (frame && frame.contentWindow) {
-    frame.contentWindow.postMessage(msg, '*');
+    try { frame.contentWindow.postMessage(msg, '*'); } catch (e) {}
   }
 }
 
@@ -1509,9 +2886,12 @@ async function annotUnhighlight(id) {
 
 function closeEpubReader() {
   const closingId = epubState ? epubState.comic.id : null;
+  cancelTurnAnimation();
+  clearTimeout(_stageResizeTimer);
   epubState = null;
-  document.getElementById('reader').style.display = 'none';
-  document.getElementById('reader').innerHTML = '';
+  const el = document.getElementById('reader');
+  const token = (window._epubCloseToken = (window._epubCloseToken || 0) + 1);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   document.body.classList.remove('reader-mode');
   window._libraryNeedsRefresh = true;
   try {
@@ -1520,14 +2900,49 @@ function closeEpubReader() {
   } catch (e) {}
   if (closingId && typeof showDetailForComic === 'function') showDetailForComic(closingId);
   else loadLibraryData();
+
+  if (el) {
+    el.classList.remove('entering');
+    if (reduced || el.style.display === 'none') {
+      el.classList.remove('exiting');
+      el.style.transform = '';
+      el.style.display = 'none';
+      el.innerHTML = '';
+      delete el.dataset.theme;
+    } else {
+      el.classList.add('exiting');
+      setTimeout(() => {
+        if (window._epubCloseToken !== token) return;
+        el.classList.remove('exiting');
+        el.style.transform = '';
+        el.style.display = 'none';
+        el.innerHTML = '';
+        delete el.dataset.theme;
+      }, 210);
+    }
+  }
 }
 
 document.addEventListener('keydown', (e) => {
   if (!epubState) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, [contenteditable]')) {
+    if (e.key !== 'Escape') return;
+  }
   switch (e.key) {
     case 'ArrowRight': case 'ArrowDown': case ' ': e.preventDefault(); epubNextChapter(); break;
     case 'ArrowLeft': case 'ArrowUp': e.preventDefault(); epubPrevChapter(); break;
-    case 'Escape': closeEpubReader(); break;
+    case 'Escape': {
+      const ed = document.getElementById('annotEditor');
+      if (ed && ed.style.display !== 'none' && ed.getClientRects().length > 0) {
+        if (typeof annotCancel === 'function') annotCancel();
+        break;
+      }
+      // wenku：先收起浮动设置卡 / 章节拖条，再退出阅读器（apple 模式下无此 DOM，行为不变）。
+      if (wkSheetOpen() || wkScrubOpen()) { wkSheetToggle(false); wkScrubToggle(false); break; }
+      closeEpubReader();
+      break;
+    }
   }
 });
 
@@ -1543,7 +2958,7 @@ async function loadPdfOutline() {
     pdfState.hasToc = toc.length > 0;
     if (pdfState.hasToc) {
       const btn = document.getElementById('pdfBtnToc');
-      if (btn) btn.style.display = '';
+      if (btn) { btn.style.display = ''; wkSyncSheetRow(btn); }
       renderPdfToc();
     }
   } catch (e) {  }
@@ -1592,6 +3007,7 @@ function pdfJumpToChapter(index) {
   const page = Math.max(1, Math.min(ch.page, readerState.totalPages || 99999));
   if (readerState.mode === 'scroll') {
     readerState.currentPage = page;
+    if (pdfDoc) readerState.lastGoodPage = page;
     updateUI();
     saveProgress();
     const t = document.getElementById('scroll-page-' + page);

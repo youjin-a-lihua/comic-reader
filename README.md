@@ -10,6 +10,7 @@
 - 多用户：账号登录、书架、收藏、继续阅读、阅读排行
 - 可插拔在线源：搜索 / 在线阅读 / 下载入库，默认关闭（见 [ONLINE_SOURCES.md](ONLINE_SOURCES.md)）
 - AstrBot 联动（可选）
+- Android 客户端：Flutter 原生客户端（见 [client/README.md](client/README.md)），共享同一套鉴权 API 与 Wenku8 动效体验
 
 ## 快速开始
 
@@ -98,6 +99,7 @@ lib/
   scanner / cbz / epub / decrypt / thumbnail ...
   progress / auth / settings / jsonstore ...
 public/                前端（index.html / app.js / reader.js / vendor/pdfjs ...）
+client/                Flutter Android 客户端（见 client/README.md）
 ```
 
 ## 开发
@@ -119,6 +121,20 @@ npm start            # 或 npm run dev（热重载）；默认 http://localhost:
 - 在线功能默认关闭，不设置 `ONLINE_SOURCE` 即为纯本地使用。
 
 ## 更新记录
+
+### 1.7.0（2026-12-14）
+
+新增
+
+- **双主题与 Wenku8 档案动效（Web）**：提供「Wenku8 档案风」与「Apple 流体玻璃」双主题，支持 6 套莫奈主色板、3D 波浪书架、斜切平面切页（`ArchivePlaneTransition`）、三段式封面飞入详情页（`PaperCoverFlight`）、底部 `GlassDock` 与手势跟手返回
+- **书库体验增强**：服务端三层系列归并、`为你推荐` / `正在阅读` / `收藏` 书架源、疑似重复检测面板（`duplicates.html`）、目录分页与页码直达、排行榜周榜/总榜状态同步
+- **Flutter Android 客户端（`client/`）**：原生 PDF / CBZ 阅读器、3D 波浪书架、Wenku8 细节动效、排行榜与 6 套莫奈明暗主题
+
+安全与修复
+
+- **审计全面加固**：图片代理严格两层 Content-Type 白名单（拦截 SVG/HTML 危险类型）、前端 HTML 属性 XSS 转义、ZIP/Sharp 输入尺寸与数量上限校验、PDF 解密原子写入、JSON 存储指数退避落盘与全局错误映射
+- **阅读器修复**：修复滚动/卷轴模式进度停滞问题、非 PDF 格式卷轴模式自动降级、EPUB 阅读器输入焦点键盘冲突修复
+- **移动端适配**：优化 iOS/Android 流体玻璃网格布局与 3D 书架触控跟手度
 
 ### 1.6.0（2026-10-25）
 

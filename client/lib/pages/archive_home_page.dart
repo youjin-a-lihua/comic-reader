@@ -5,12 +5,15 @@
 /// - 完整 6 页签（漫画 / 小说 / 全库 / 在线 / 排行 / 我的），全量适配明暗与 6 套莫奈主色。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../adapter/wenku_adapter.dart';
 import '../core/config.dart';
+import '../data/app_updater.dart';
 import '../data/models.dart';
 import '../design/wk_scope.dart';
 import '../state/library.dart';
@@ -23,6 +26,7 @@ import '../wenku/archive_wave.dart' show ArchiveFileCarousel;
 import '../wenku/catalog.dart' as wk;
 import '../wenku/glass_dock.dart';
 import '../widgets/archive_routes.dart';
+import '../widgets/update_dialog.dart';
 import 'online_tab_view.dart';
 import 'profile_tab_view.dart';
 import 'ranking_tab_view.dart';
@@ -91,11 +95,44 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(libraryControllerProvider.notifier).load();
+      unawaited(AppUpdater.clearUpdateTemp());
+      unawaited(_silentCheckUpdate());
+    });
+  }
+
+  static bool _checkedUpdateThisSession = false;
+  Timer? _updateCheckTimer;
+
+  Future<void> _silentCheckUpdate() async {
+    if (_checkedUpdateThisSession) return;
+    _checkedUpdateThisSession = true;
+    _updateCheckTimer?.cancel();
+    _updateCheckTimer = Timer(const Duration(milliseconds: 1200), () async {
+      if (!mounted) return;
+      try {
+        final api = ref.read(comicApiProvider);
+        final prefs = ref.read(sharedPrefsProvider);
+        final res = await AppUpdater.checkForUpdate(api);
+        if (!mounted || !res.hasUpdate || res.latest == null) return;
+        final dismissed = prefs.getString(AppUpdater.dismissedVersionKey);
+        if (dismissed == res.latest!.version) return;
+        await showAppUpdateDialog(
+          context,
+          api: api,
+          currentVersion: res.installed.versionName,
+          release: res.latest!,
+          prefs: prefs,
+          isAutoPrompt: true,
+        );
+      } catch (_) {
+        // 静默检查失败不打扰用户阅读。
+      }
     });
   }
 
   @override
   void dispose() {
+    _updateCheckTimer?.cancel();
     _tabAnim.dispose();
     _catalogFade.dispose();
     for (final sc in _tabScrollControllers) {

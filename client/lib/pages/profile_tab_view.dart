@@ -6,14 +6,17 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../adapter/auth_cover.dart';
+import '../data/api_failure.dart';
+import '../data/app_updater.dart';
 import '../data/pdf_cache.dart';
 import '../design/wk_scope.dart';
 import '../design/wk_tokens.dart';
 import '../state/library.dart';
 import '../state/session.dart';
 import '../wenku/archive_design.dart';
+import '../widgets/update_dialog.dart';
 
-class ProfileTabView extends ConsumerWidget {
+class ProfileTabView extends ConsumerStatefulWidget {
   const ProfileTabView({super.key});
 
   static const List<(WkPalette, String)> _palettes = [
@@ -26,7 +29,58 @@ class ProfileTabView extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileTabView> createState() => _ProfileTabViewState();
+}
+
+class _ProfileTabViewState extends ConsumerState<ProfileTabView> {
+  String _versionLabel = kAppVersionFallback;
+  bool _checkingUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AppUpdater.getInstalledInfo().then((info) {
+      if (mounted) setState(() => _versionLabel = info.versionName);
+    });
+  }
+
+  Future<void> _checkUpdateManually() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final api = ref.read(comicApiProvider);
+      final prefs = ref.read(sharedPrefsProvider);
+      final res = await AppUpdater.checkForUpdate(api);
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      if (res.hasUpdate && res.latest != null) {
+        await showAppUpdateDialog(
+          context,
+          api: api,
+          currentVersion: res.installed.versionName,
+          release: res.latest!,
+          prefs: prefs,
+          isAutoPrompt: false,
+        );
+      } else {
+        final msg = res.latest == null
+            ? '当前版本 v${res.installed.versionName}（服务端暂未发布在线更新包）'
+            : '当前已是最新版本（v${res.installed.versionName}）';
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(msg)));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingUpdate = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('检查更新失败：${ApiFailure.fromAny(e).message}')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.text;
     final session = ref.watch(sessionProvider);
@@ -160,7 +214,7 @@ class ProfileTabView extends ConsumerWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  for (final (palette, label) in _palettes)
+                  for (final (palette, label) in ProfileTabView._palettes)
                     _PaletteSwatch(
                       palette: palette,
                       label: label,
@@ -208,6 +262,20 @@ class ProfileTabView extends ConsumerWidget {
           child: Column(
             children: [
               ListTile(
+                leading: Icon(Icons.system_update_outlined, size: 20, color: c.accent),
+                title: Text('检查客户端更新', style: t.cardTitle),
+                subtitle: Text('当前版本 v$_versionLabel · 连接服务器在线升级', style: t.small),
+                trailing: _checkingUpdate
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+                      )
+                    : Icon(Icons.chevron_right_rounded, size: 20, color: c.code),
+                onTap: _checkingUpdate ? null : _checkUpdateManually,
+              ),
+              Divider(height: 1, color: c.hairline),
+              ListTile(
                 leading: Icon(Icons.cleaning_services_outlined, size: 20, color: c.accent),
                 title: Text('清除本地缓存', style: t.cardTitle),
                 subtitle: Text('释放封面图与阅读临时缓冲', style: t.small),
@@ -215,6 +283,7 @@ class ProfileTabView extends ConsumerWidget {
                 onTap: () async {
                   clearCoverMemoryCache();
                   await PdfCache.clearAll();
+                  await AppUpdater.clearUpdateTemp();
                   try {
                     await DefaultCacheManager().emptyCache();
                   } catch (_) {}

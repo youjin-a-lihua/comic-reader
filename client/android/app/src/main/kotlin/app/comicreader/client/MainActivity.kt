@@ -1,12 +1,18 @@
 package app.comicreader.client
 
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -18,6 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class MainActivity : FlutterActivity() {
     companion object {
         private const val PDF_CHANNEL = "app.comicreader.client/pdf"
+        private const val UPDATER_CHANNEL = "app.comicreader.client/updater"
     }
 
     private data class OpenPdf(
@@ -35,6 +42,85 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        configurePdfChannel(flutterEngine)
+        configureUpdaterChannel(flutterEngine)
+    }
+
+    private fun configureUpdaterChannel(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAppInfo" -> {
+                        try {
+                            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                packageManager.getPackageInfo(
+                                    packageName,
+                                    PackageManager.PackageInfoFlags.of(0),
+                                )
+                            } else {
+                                @Suppress("DEPRECATION")
+                                packageManager.getPackageInfo(packageName, 0)
+                            }
+                            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                pkgInfo.longVersionCode.toInt()
+                            } else {
+                                @Suppress("DEPRECATION")
+                                pkgInfo.versionCode
+                            }
+                            val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a"
+                            result.success(
+                                mapOf(
+                                    "versionName" to (pkgInfo.versionName ?: ""),
+                                    "versionCode" to versionCode,
+                                    "primaryAbi" to primaryAbi,
+                                ),
+                            )
+                        } catch (e: Throwable) {
+                            result.error("APP_INFO", e.message ?: e.javaClass.simpleName, null)
+                        }
+                    }
+
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        if (path.isNullOrEmpty()) {
+                            result.error("ARG", "Missing APK path", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val allowedDir = File(cacheDir, "update_tmp").canonicalFile
+                            val file = File(path).canonicalFile
+                            if (!file.path.startsWith(allowedDir.path + File.separator) || !file.isFile || file.length() <= 0L) {
+                                result.error("INVALID_APK", "APK file is missing or outside update_tmp", null)
+                                return@setMethodCallHandler
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                                val permIntent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(permIntent)
+                                result.success("need_permission")
+                                return@setMethodCallHandler
+                            }
+                            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(installIntent)
+                            result.success("launched")
+                        } catch (e: Throwable) {
+                            result.error("INSTALL_ERR", e.message ?: e.javaClass.simpleName, null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun configurePdfChannel(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PDF_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

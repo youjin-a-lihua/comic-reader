@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../adapter/auth_cover.dart';
 import '../core/config.dart';
 import '../data/api_failure.dart';
+import '../data/app_updater.dart';
 import '../data/comic_api.dart';
 import '../data/pdf_cache.dart';
 import '../data/token_store.dart';
@@ -122,6 +123,7 @@ class SessionNotifier extends StateNotifier<SessionState> {
   Future<void> _clearLocalUserData() async {
     resetCoverUrls();
     await PdfCache.clearAll();
+    await AppUpdater.clearUpdateTemp();
     try {
       await DefaultCacheManager().emptyCache();
     } catch (_) {}

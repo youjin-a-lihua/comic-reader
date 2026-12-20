@@ -66,7 +66,7 @@ The image ships a `HEALTHCHECK` probing `GET /healthz` (unauthenticated, no disk
 
 ```bash
 curl -s http://127.0.0.1:3000/healthz
-# {"ok":true,"version":"1.7.2","uptime":12,"scanReady":true,"online":false}
+# {"ok":true,"version":"1.7.3","uptime":12,"scanReady":true,"online":false}
 ```
 
 ## Upgrading & backup
@@ -126,6 +126,13 @@ Requires Node.js ≥ 20 (`sharp` ships prebuilt binaries, no local compilation).
 - **Flutter Android client (`client/`)**: incorporates UI and motion primitives adapted from [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) under the **GNU General Public License (GPL-2.0 / GPL-3.0)** — see [client/LICENSE](client/LICENSE), [client/GPL-3.0.txt](client/GPL-3.0.txt), and [client/NOTICE](client/NOTICE).
 
 ## Changelog
+
+### 1.7.3 (2026-12-20)
+
+Added
+
+- **Self-Hosted In-App Android Updates**: Added `GET /api/client/latest` and `GET /api/client/download/:filename` (reading `DATA_DIR/apk/latest.json` with per-ABI selection, strict filename allowlisting, and auth); Android client supports silent check on launch, manual check in Profile, streaming download progress, SHA-256 verification, and native `FileProvider` package installer handoff, plus `scripts/publish-apk.sh`.
+- **Web APK Download Link**: When an APK is published on the server, the Web Profile page displays a direct download button for the latest Android release.
 
 ### 1.7.2 (2026-12-20)
 

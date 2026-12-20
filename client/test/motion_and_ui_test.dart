@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:client/adapter/auth_cover.dart';
 import 'package:client/adapter/wenku_adapter.dart';
 import 'package:client/app.dart';
+import 'package:client/data/app_updater.dart';
 import 'package:client/data/comic_api.dart';
 import 'package:client/data/models.dart';
 import 'package:client/data/token_store.dart';
@@ -204,6 +206,11 @@ class _FakeComicApi extends ComicApi {
     searchQueries.add(query);
     return const [];
   }
+
+  ClientReleaseInfo? mockRelease;
+
+  @override
+  Future<ClientReleaseInfo?> fetchLatestClient({String? abi}) async => mockRelease;
 
   @override
   Future<void> recordView(String comicId) async {}
@@ -699,5 +706,106 @@ void main() {
         .where((e) => e.exceptionAsString().contains('overflowed'))
         .toList();
     expect(overflowErrors, isEmpty);
+  });
+
+  test('AppUpdater 版本比较正确处理 --split-per-abi 偏移与语义化版本', () {
+    const installedArm64 = InstalledAppInfo(
+      versionName: '1.7.3',
+      versionCode: 2019,
+      primaryAbi: 'arm64-v8a',
+    );
+    expect(installedArm64.baseBuildNumber, 19);
+
+    const sameRelease = ClientReleaseInfo(
+      version: '1.7.3',
+      buildNumber: 19,
+      notes: '',
+      file: 'comic-reader-v1.7.3-arm64.apk',
+      size: 25000000,
+      sha256: 'abc',
+      downloadUrl: '/api/client/download/comic-reader-v1.7.3-arm64.apk',
+    );
+    expect(AppUpdater.isRemoteNewer(installedArm64, sameRelease), isFalse);
+
+    const newerRelease = ClientReleaseInfo(
+      version: '1.7.4',
+      buildNumber: 20,
+      notes: '新版本说明',
+      file: 'comic-reader-v1.7.4-arm64.apk',
+      size: 25100000,
+      sha256: 'def',
+      downloadUrl: '/api/client/download/comic-reader-v1.7.4-arm64.apk',
+    );
+    expect(AppUpdater.isRemoteNewer(installedArm64, newerRelease), isTrue);
+    expect(AppUpdater.compareSemver('1.8.0', '1.7.9'), greaterThan(0));
+    expect(AppUpdater.compareSemver('1.7.3', '1.7.3'), 0);
+  });
+
+  testWidgets('ProfileTabView 检查客户端更新可拉起发现新版本弹窗', (tester) async {
+    const updaterChannel = MethodChannel('app.comicreader.client/updater');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      updaterChannel,
+      (call) async {
+        if (call.method == 'getAppInfo') {
+          return {'versionName': '1.7.3', 'versionCode': 2019, 'primaryAbi': 'arm64-v8a'};
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(updaterChannel, null),
+    );
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = _FakeTokenStore();
+    final api = _FakeComicApi(store)
+      ..mockRelease = const ClientReleaseInfo(
+        version: '1.8.0',
+        buildNumber: 99,
+        notes: '支持在线一键更新测试',
+        file: 'comic-reader-v1.8.0-arm64.apk',
+        size: 26214400,
+        sha256: '0123456789abcdef',
+        downloadUrl: '/api/client/download/comic-reader-v1.8.0-arm64.apk',
+      );
+    LegacyCover.seedLocalBytes(wenkuIdOf('111111111111'), _tinyPng);
+    LegacyCover.seedLocalBytes(wenkuIdOf('222222222222'), _tinyPng);
+    LegacyCover.seedLocalBytes(wenkuIdOf('333333333333'), _tinyPng);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          tokenStoreProvider.overrideWithValue(store),
+          comicApiProvider.overrideWithValue(api),
+        ],
+        child: const ComicReaderApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('我的').last);
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.descendant(
+        of: find.byKey(const ValueKey('tab-slot-5')),
+        matching: find.byType(ListView),
+      ),
+      const Offset(0, -320),
+    );
+    await tester.pumpAndSettle();
+    final updateTile = find.text('检查客户端更新');
+    await tester.tap(updateTile);
+    await tester.pumpAndSettle();
+
+    expect(find.text('发现新版本'), findsOneWidget);
+    expect(find.text('支持在线一键更新测试'), findsOneWidget);
+    expect(find.text('立即更新'), findsOneWidget);
+
+    await tester.tap(find.text('稍后再说'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本'), findsNothing);
   });
 }

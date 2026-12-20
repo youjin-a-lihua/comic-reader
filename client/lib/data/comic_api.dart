@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/config.dart';
 import 'api_failure.dart';
+import 'app_updater.dart';
 import 'models.dart';
 import 'token_store.dart';
 
@@ -215,6 +216,15 @@ class ComicApi {
     } catch (_) {
       // 浏览上报失败不影响阅读体验。
     }
+  }
+
+  /// 查询服务端自托管的最新 Android 客户端发布信息（`/api/client/latest`）。
+  Future<ClientReleaseInfo?> fetchLatestClient({String? abi}) async {
+    final resp = await _request(
+      '/api/client/latest',
+      query: {if (abi != null && abi.isNotEmpty) 'abi': abi},
+    );
+    return ClientReleaseInfo.tryParse(resp.data);
   }
 
   static ({bool liked, int totalLikes}) _parseLikePayload(Object? data) {

@@ -2192,6 +2192,116 @@ app.get('/api/ranking', authMiddleware, async (req, res) => {
   res.json({ weekly, allTime });
 });
 
+// -----------------------------------------------------------------------------
+// Android 客户端自托管在线更新（读取 DATA_DIR/apk/latest.json + 安全流式下载）
+// -----------------------------------------------------------------------------
+const APK_NAME_RE = /^[a-zA-Z0-9._-]+\.apk$/;
+
+async function _readClientReleaseMeta() {
+  const apkDir = path.resolve(DATA_DIR, 'apk');
+  const metaPath = path.join(apkDir, 'latest.json');
+  let raw;
+  try {
+    raw = await fs.promises.readFile(metaPath, 'utf8');
+  } catch {
+    return null;
+  }
+  let meta;
+  try {
+    meta = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!meta || typeof meta !== 'object') return null;
+  return { apkDir, meta };
+}
+
+async function _resolveClientApkEntry(apkDir, meta, abi) {
+  const filesMap = (meta.files && typeof meta.files === 'object') ? meta.files : null;
+  const pick = (abi && filesMap && filesMap[abi] && typeof filesMap[abi] === 'object')
+    ? filesMap[abi]
+    : (meta.file ? meta : (filesMap && (filesMap['arm64-v8a'] || Object.values(filesMap)[0])));
+  if (!pick || typeof pick.file !== 'string' || !APK_NAME_RE.test(pick.file)) return null;
+  const fullPath = path.resolve(apkDir, pick.file);
+  if (!fullPath.startsWith(apkDir + path.sep)) return null;
+  let stat;
+  try {
+    stat = await fs.promises.stat(fullPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile() || stat.size <= 0) return null;
+  return {
+    file: pick.file,
+    fullPath,
+    size: stat.size,
+    sha256: typeof pick.sha256 === 'string' ? pick.sha256.trim().toLowerCase() : '',
+  };
+}
+
+app.get('/api/client/latest', authMiddleware, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const loaded = await _readClientReleaseMeta();
+  if (!loaded) return res.json({ available: false });
+  const abi = typeof req.query.abi === 'string' ? req.query.abi.trim() : '';
+  const entry = await _resolveClientApkEntry(loaded.apkDir, loaded.meta, abi);
+  if (!entry) return res.json({ available: false });
+  const buildNumber = Number.isFinite(Number(loaded.meta.buildNumber))
+    ? Math.trunc(Number(loaded.meta.buildNumber))
+    : 0;
+  res.json({
+    available: true,
+    version: String(loaded.meta.version || '').trim(),
+    buildNumber,
+    notes: typeof loaded.meta.notes === 'string' ? loaded.meta.notes : '',
+    file: entry.file,
+    size: entry.size,
+    sha256: entry.sha256,
+    publishedAt: typeof loaded.meta.publishedAt === 'string' ? loaded.meta.publishedAt : '',
+    downloadUrl: `/api/client/download/${encodeURIComponent(entry.file)}`,
+  });
+});
+
+app.get('/api/client/download/:filename', authMiddleware, async (req, res) => {
+  const filename = String(req.params.filename || '').trim();
+  if (!APK_NAME_RE.test(filename)) return res.status(400).json({ error: '非法文件名' });
+  const loaded = await _readClientReleaseMeta();
+  if (!loaded) return res.status(404).json({ error: '暂无可用客户端安装包' });
+
+  // 仅允许下载 latest.json 明确声明的 APK 文件名
+  const allowed = new Set();
+  if (typeof loaded.meta.file === 'string' && APK_NAME_RE.test(loaded.meta.file)) {
+    allowed.add(loaded.meta.file);
+  }
+  if (loaded.meta.files && typeof loaded.meta.files === 'object') {
+    for (const v of Object.values(loaded.meta.files)) {
+      if (v && typeof v.file === 'string' && APK_NAME_RE.test(v.file)) allowed.add(v.file);
+    }
+  }
+  if (!allowed.has(filename)) return res.status(404).json({ error: '安装包不存在或已过期' });
+
+  const fullPath = path.resolve(loaded.apkDir, filename);
+  if (!fullPath.startsWith(loaded.apkDir + path.sep)) {
+    return res.status(403).json({ error: '禁止访问' });
+  }
+  try {
+    const stat = await fs.promises.stat(fullPath);
+    if (!stat.isFile()) return res.status(404).json({ error: '安装包不存在' });
+  } catch {
+    return res.status(404).json({ error: '安装包不存在' });
+  }
+
+  res.set({
+    'Content-Type': 'application/vnd.android.package-archive',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'no-store',
+  });
+  res.sendFile(fullPath, (err) => {
+    if (err && !res.headersSent) res.status(500).json({ error: '下载失败' });
+  });
+});
+
 // Health probe for Docker/K8s/reverse proxies: unauthenticated and side-effect free.
 let _appVersion = '';
 try { _appVersion = require('./package.json').version || ''; } catch {  }

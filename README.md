@@ -66,7 +66,7 @@ sudo chmod -R a+rX /path/to/comics    # 漫画目录
 
 ```bash
 curl -s http://127.0.0.1:3000/healthz
-# {"ok":true,"version":"1.7.2","uptime":12,"scanReady":true,"online":false}
+# {"ok":true,"version":"1.7.3","uptime":12,"scanReady":true,"online":false}
 ```
 
 ## 升级与备份
@@ -126,6 +126,13 @@ npm start            # 或 npm run dev（热重载）；默认 http://localhost:
 - **Flutter Android 客户端（`client/`）**：复用并改造自 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) 的 UI 与动效层，遵循 **GNU General Public License（GPL-2.0 / GPL-3.0）**，详见 [client/LICENSE](client/LICENSE)、[client/GPL-3.0.txt](client/GPL-3.0.txt) 与 [client/NOTICE](client/NOTICE)。
 
 ## 更新记录
+
+### 1.7.3（2026-12-20）
+
+新增
+
+- **Android 自托管应用内在线更新**：服务端新增 `/api/client/latest` 与 `/api/client/download/:filename`（读取 `DATA_DIR/apk/latest.json`，支持多 ABI 匹配、严格文件名白名单与鉴权）；客户端支持启动静默检测 + 「我的 → 检查客户端更新」手动检测、流式下载进度条、SHA-256 完整性校验与原生 `FileProvider` 一键唤起覆盖安装，并附一键发布脚本 `scripts/publish-apk.sh`
+- **Web 端安卓客户端下载入口**：服务端托管 APK 时，Web 端「我的」页自动展示最新 Android 安装包下载按钮
 
 ### 1.7.2（2026-12-20）
 

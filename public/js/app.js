@@ -9,7 +9,7 @@ let lastLibVersion = '';
 // Author whose works the 作者作品 page is showing; also carried in the URL hash.
 let currentAuthorName = '';
 // Bump together with the ?v= values in index.html; shown on 我的 so a stale bundle is visible.
-const APP_BUILD = 'v7.6.1-20261220';
+const APP_BUILD = 'v7.6.2-20261220';
 const _PEER_TAB_ORDER = ['comic', 'novel', 'all', 'online', 'ranking', 'profile'];
 const _presentedCovers = new Set();
 // Visual language: 'wenku' (Wenku8 archive paper + cream glass) or 'apple' (fluid glass).
@@ -3300,14 +3300,17 @@ async function renderProfile() {
 
   const timer = setTimeout(() => renderProfileTimeout(el), PROFILE_TIMEOUT_MS);
   try {
-    const [bookmarks, recent, downloads] = await Promise.all([
+    const [bookmarks, recent, downloads, clientRelease] = await Promise.all([
       ComicAPI.getBookmarks(),
       ComicAPI.getContinue(),
-      ComicAPI.getDownloads(20).catch(() => ({ items: [] }))
+      ComicAPI.getDownloads(20).catch(() => ({ items: [] })),
+      fetch('/api/client/latest', { credentials: 'same-origin' })
+        .then(r => (r.ok ? r.json() : null))
+        .catch(() => null)
     ]);
     if (isStale('profile', seq)) { clearTimeout(timer); return; }
     clearTimeout(timer);
-    renderProfileContent(el, bookmarks, recent, downloads);
+    renderProfileContent(el, bookmarks, recent, downloads, clientRelease);
     userShelves = await ComicAPI.getShelves();
     if (typeof renderShelvesPanel === 'function') renderShelvesPanel();
   } catch (e) {
@@ -3319,7 +3322,7 @@ async function renderProfile() {
   }
 }
 
-function renderProfileContent(container, bookmarks, recent, downloads) {
+function renderProfileContent(container, bookmarks, recent, downloads, clientRelease) {
   let html = '';
 
 // 外观与主色（复刻 settings.png）：01 / TONAL PALETTE 六枚三色条色卡 + 风格 / 明暗快速切换。
@@ -3358,6 +3361,14 @@ function renderProfileContent(container, bookmarks, recent, downloads) {
           <button type="button" class="wk-seg-btn${currentWkShelfMat === 'archive' ? ' active' : ''}" data-shelf-mat="archive" onclick="setWkShelfMat('archive')">原味纸盒</button>
         </div>
       </div>
+      ${clientRelease && clientRelease.available && clientRelease.downloadUrl ? `<div class="wk-appearance-row">
+        <span class="wk-appearance-label">Android 客户端</span>
+        <div class="wk-seg" role="group" aria-label="下载 Android 客户端">
+          <a class="wk-seg-btn active" href="${escAttr(clientRelease.downloadUrl)}" download="${escAttr(clientRelease.file || 'comic-reader.apk')}" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+            下载 v${escHtml(clientRelease.version || '')}${clientRelease.size ? ' (' + (clientRelease.size / 1048576).toFixed(1) + ' MB)' : ''}
+          </a>
+        </div>
+      </div>` : ''}
     </div>
   </section>`;
 

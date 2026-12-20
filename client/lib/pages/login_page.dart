@@ -171,13 +171,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          Text(
-                            'WENKU8 / ARCHIVE',
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.2,
-                              letterSpacing: 2.4,
-                              color: c.muted,
+                          Flexible(
+                            child: Text(
+                              'WENKU8 / ARCHIVE',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                height: 1.2,
+                                letterSpacing: 2.4,
+                                color: c.muted,
+                              ),
                             ),
                           ),
                         ],
@@ -234,8 +238,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text('记住用户名', style: TextStyle(fontSize: 13, color: c.muted)),
-                          const Spacer(),
+                          Expanded(
+                            child: Text(
+                              '记住用户名',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, color: c.muted),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
                           TextButton(
                             onPressed: () => setState(() => _showServer = !_showServer),
                             style: TextButton.styleFrom(
@@ -386,7 +397,8 @@ class _NasPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Container(
-        height: 40,
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         alignment: Alignment.center,
         decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(999)),
         child: Row(
@@ -394,7 +406,14 @@ class _NasPill extends StatelessWidget {
           children: [
             Icon(Icons.key_outlined, size: 15, color: c.muted),
             const SizedBox(width: 6),
-            Text('服务端账号登录', style: TextStyle(fontSize: 13, color: c.muted)),
+            Flexible(
+              child: Text(
+                '服务端账号登录',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: c.muted),
+              ),
+            ),
           ],
         ),
       ),
@@ -426,8 +445,8 @@ class _WkField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return SizedBox(
-      height: 48,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
       child: TextField(
         controller: controller,
         obscureText: obscure,

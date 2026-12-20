@@ -1,7 +1,8 @@
-/// 阅读进度上报：翻页防抖 900ms 批量提交，退出时补最后一笔。
-///
-/// 服务端 `seconds` 是“本次阅读秒数”，单次上限 3600，所以每次上报只报
-/// 上次上报到现在这段时间的秒数。
+/// 阅读进度上报（防抖 + 串行 `_dirty` 队列 + 失败恢复 + 前台毫秒精准计时）：
+/// - `start()` 不在打开时回写旧页，避免覆盖其他设备的新进度；
+/// - 在途请求期间的新翻页自动置 `_dirty = true`，当前请求完成后追发最新页；
+/// - 网络失败时恢复 `_dirty = true` 并暂停热循环，待下次翻页或退出 `flushNow()` 重试；
+/// - 前台活跃时间用毫秒累加器，跨在途请求暂停/恢复也不会错算阅读秒数。
 library;
 
 import 'dart:async';
@@ -13,58 +14,57 @@ class ReadingProgressTracker {
   ReadingProgressTracker({
     required this.api,
     required this.comicId,
-    int page = 1,
+    required int page,
     int totalPages = 0,
   }) : _page = page,
-       _totalPages = totalPages {
-    _lastFlushAt = DateTime.now();
-  }
+       _totalPages = totalPages,
+       _lastSavedPage = 0,
+       _lastSavedTotal = 0,
+       _activeSince = DateTime.now();
 
   final ComicApi api;
   final String comicId;
 
   int _page;
   int _totalPages;
-  DateTime _lastFlushAt = DateTime.now();
+  int _lastSavedPage;
+  int _lastSavedTotal;
+
   Timer? _debounce;
-  bool _inFlight = false;
   bool _dirty = false;
   bool _hasUserUpdate = false;
-  bool _paused = false;
-  int _accumulatedSeconds = 0;
-  Future<void>? _activeFlush;
   bool _disposed = false;
+  bool _paused = false;
+  DateTime? _activeSince;
+  int _activeMs = 0;
+  Future<void>? _activeFlush;
 
-  /// 最近一次上报的错误（页面上可以装作没看见，但调试时有用）。
   String? lastError;
-
-  /// 累计上报成功次数，用于验证。
   int flushedCount = 0;
 
   int get page => _page;
   int get totalPages => _totalPages;
-  bool get isInFlight => _inFlight;
 
-  /// 重置计时起点（不主动回写本地旧页码，避免打开时覆盖别端最新进度）。
   void start() {
-    _lastFlushAt = DateTime.now();
-    _accumulatedSeconds = 0;
+    if (_disposed) return;
     _paused = false;
+    _activeSince = DateTime.now();
+    _activeMs = 0;
   }
 
-  /// 切到后台时暂停累计阅读秒数，切回前台时恢复。
   void setPaused(bool paused) {
     if (_disposed || _paused == paused) return;
     final now = DateTime.now();
     if (paused) {
-      final delta = now.difference(_lastFlushAt).inSeconds;
-      if (delta > 0) {
-        _accumulatedSeconds = (_accumulatedSeconds + delta).clamp(0, 3600);
+      if (_activeSince != null) {
+        final delta = now.difference(_activeSince!).inMilliseconds;
+        if (delta > 0) _activeMs += delta;
+        _activeSince = null;
       }
       _paused = true;
     } else {
       _paused = false;
-      _lastFlushAt = now;
+      _activeSince = now;
     }
   }
 
@@ -89,87 +89,99 @@ class ReadingProgressTracker {
   void _schedule() {
     if (_disposed) return;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 900), () => unawaited(flush()));
+    _debounce = Timer(const Duration(milliseconds: 800), () => unawaited(_ensureFlushLoop()));
   }
 
-  Future<void> flush() {
-    if (_disposed || _page <= 0) return Future.value();
-    final active = _activeFlush;
-    if (active != null) {
-      return active;
+  int _takeActiveSeconds() {
+    final now = DateTime.now();
+    if (!_paused && _activeSince != null) {
+      final delta = now.difference(_activeSince!).inMilliseconds;
+      if (delta > 0) _activeMs += delta;
+      _activeSince = now;
     }
-    final future = _runFlushLoop();
-    _activeFlush = future;
-    return future.whenComplete(() {
-      if (identical(_activeFlush, future)) {
-        _activeFlush = null;
-      }
+    final secs = _activeMs ~/ 1000;
+    _activeMs -= secs * 1000;
+    return secs.clamp(0, 3600);
+  }
+
+  void _restoreActiveSeconds(int secs) {
+    if (secs > 0) _activeMs += secs * 1000;
+  }
+
+  Future<void> _ensureFlushLoop() {
+    final running = _activeFlush;
+    if (running != null) return running;
+    final loop = _runFlushLoop();
+    _activeFlush = loop;
+    return loop.whenComplete(() {
+      if (identical(_activeFlush, loop)) _activeFlush = null;
     });
   }
 
   Future<void> _runFlushLoop() async {
-    _inFlight = true;
-    try {
-      while (!_disposed && _page > 0) {
-        _dirty = false;
-        final now = DateTime.now();
-        final activeDelta = _paused ? 0 : now.difference(_lastFlushAt).inSeconds;
-        final seconds = (_accumulatedSeconds + (activeDelta > 0 ? activeDelta : 0)).clamp(0, 3600);
-        final pageToSend = _page;
-        final totalToSend = _totalPages;
-        try {
-          await api.saveProgress(
-            comicId,
-            page: pageToSend,
-            totalPages: totalToSend,
-            seconds: seconds,
-          );
-          _accumulatedSeconds = 0;
-          _lastFlushAt = now;
-          lastError = null;
-          flushedCount++;
-        } on ApiFailure catch (e) {
-          // 断网时静默失败，下次翻页或退出时会再试。
-          lastError = e.message;
-          if (!_dirty) break;
-        } catch (e) {
-          lastError = e.toString();
-          if (!_dirty) break;
-        }
-        if (!_dirty) break;
+    while (!_disposed && _dirty && _page > 0) {
+      _dirty = false;
+      final pageToSend = _page;
+      final totalToSend = _totalPages;
+      final seconds = _takeActiveSeconds();
+      try {
+        await api.saveProgress(
+          comicId,
+          page: pageToSend,
+          totalPages: totalToSend,
+          seconds: seconds,
+        );
+        _lastSavedPage = pageToSend;
+        _lastSavedTotal = totalToSend;
+        lastError = null;
+        flushedCount++;
+      } on ApiFailure catch (e) {
+        lastError = e.message;
+        _restoreActiveSeconds(seconds);
+        // 失败恢复 _dirty 以便下次翻页或退出时重试，同时 break 防止断网热循环。
+        _dirty = true;
+        break;
+      } catch (e) {
+        lastError = e.toString();
+        _restoreActiveSeconds(seconds);
+        _dirty = true;
+        break;
       }
-    } finally {
-      _inFlight = false;
     }
   }
 
-  /// 退出前立即同步：取消防抖、等待在途请求完成，并确保最新翻页落库后再返回。
+  /// 退出阅读前同步补发：如有未落库页码或失败脏数据则立即尝试一次。
   Future<void> flushNow() async {
     if (_disposed) return;
-    final hadPendingDebounce = _debounce?.isActive ?? false;
+    final hadTimer = _debounce?.isActive ?? false;
     _debounce?.cancel();
-    _debounce = null;
-    if (hadPendingDebounce) {
+    final needsSync = _dirty ||
+        hadTimer ||
+        (_hasUserUpdate && (_page != _lastSavedPage || _totalPages != _lastSavedTotal));
+    if (needsSync && _page > 0) {
       _dirty = true;
     }
     final active = _activeFlush;
     if (active != null) {
       await active;
     }
-    if (_dirty && !_disposed && _page > 0) {
-      await flush();
+    if (!_disposed && _dirty && _page > 0) {
+      await _ensureFlushLoop();
     }
   }
 
   void dispose() {
-    final hadPendingDebounce = _debounce?.isActive ?? false;
+    if (_disposed) return;
     _debounce?.cancel();
-    _debounce = null;
-    if (hadPendingDebounce) {
-      _dirty = true;
-    }
-    if (_dirty && !_disposed && _page > 0 && _activeFlush == null) {
-      unawaited(flush());
+    final needsFinal = _dirty ||
+        (_hasUserUpdate && (_page != _lastSavedPage || _totalPages != _lastSavedTotal));
+    if (needsFinal && _page > 0 && _activeFlush == null) {
+      final p = _page;
+      final t = _totalPages;
+      final s = _takeActiveSeconds();
+      unawaited(
+        api.saveProgress(comicId, page: p, totalPages: t, seconds: s).catchError((_) => null),
+      );
     }
     _disposed = true;
   }

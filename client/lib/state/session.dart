@@ -1,12 +1,17 @@
 /// 会话状态：token 的加载 / 登录 / 退出 / 401 兜底。
 library;
 
+import 'dart:async';
+
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../adapter/auth_cover.dart';
 import '../core/config.dart';
 import '../data/api_failure.dart';
 import '../data/comic_api.dart';
+import '../data/pdf_cache.dart';
 import '../data/token_store.dart';
 
 /// 在 main() 里用真实实例 override（同步读取，避免首帧等待）。
@@ -114,16 +119,26 @@ class SessionNotifier extends StateNotifier<SessionState> {
     );
   }
 
+  Future<void> _clearLocalUserData() async {
+    resetCoverUrls();
+    await PdfCache.clearAll();
+    try {
+      await DefaultCacheManager().emptyCache();
+    } catch (_) {}
+  }
+
   Future<void> logout() async {
     await _ref.read(comicApiProvider).logout();
+    await _clearLocalUserData();
     state = const SessionState(status: SessionStatus.signedOut);
   }
 
   void handleUnauthorized() {
     if (state.status == SessionStatus.signedOut) return;
     state = const SessionState(status: SessionStatus.signedOut);
-    // 异步清存储，不等它。
-    _ref.read(tokenStoreProvider).clear();
+    // 异步清存储与本地缓存，不等它阻塞路由切换。
+    unawaited(_ref.read(tokenStoreProvider).clear());
+    unawaited(_clearLocalUserData());
   }
 }
 

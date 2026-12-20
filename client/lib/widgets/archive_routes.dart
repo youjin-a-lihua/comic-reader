@@ -1,7 +1,8 @@
 /// Wenku8 路由动效体系：
-/// - `ArchivePaperRoute`：520ms 进 / 420ms 退，注入 `RouteIdentity` + `ArchiveMotionScope`，
-///   保留 Cupertino 边缘右滑返回手势，并联动 `PaperCoverFlight` 飞回书架。
-/// - `ArchivePlaneRoute`：400ms 进 / 300ms 退，斜切刀锋平面切入。
+/// - `ArchivePaperRoute`：420ms 进 / 320ms 退，点击进入与返回采用原地纸面微升淡入（绝不与封面
+///   `PaperCoverFlight` 发生左右拉扯打架）；用户手势边缘右滑返回时自动切回跟手 `CupertinoPageTransition`。
+/// - `ArchivePlaneRoute`：340ms 进 / 260ms 退，斜切刀锋平面切入（对齐 Web v7.6 节奏）。
+/// - `ReaderFadeRoute`：220ms 进 / 180ms 退，阅读器轻量 GPU 缩放淡入。
 library;
 
 import 'package:flutter/cupertino.dart';
@@ -24,11 +25,11 @@ class ArchivePaperRoute<T> extends CupertinoPageRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 520);
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 420);
 
   @override
   Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 420);
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 320);
 
   @override
   Widget buildPage(
@@ -47,6 +48,51 @@ class ArchivePaperRoute<T> extends CupertinoPageRoute<T> {
       ),
     );
   }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (reduceMotion || MediaQuery.disableAnimationsOf(context)) return child;
+
+    // 边缘右滑返回手势期间保留原汁原味的跟手侧滑；
+    // 常规点击进入与点返回键走原地纸面淡入微升，让封面 Hero 轨迹顺滑无打架。
+    if (popGestureInProgress) {
+      return super.buildTransitions(
+        context,
+        animation,
+        secondaryAnimation,
+        child,
+      );
+    }
+
+    final fade = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.0, 0.52, curve: Curves.easeOutCubic),
+      reverseCurve: const Interval(0.0, 0.72, curve: Curves.easeInCubic),
+    );
+    final settle = CurvedAnimation(
+      parent: animation,
+      curve: const Interval(0.0, 0.65, curve: Curves.easeOutCubic),
+      reverseCurve: Curves.easeInCubic,
+    );
+
+    return FadeTransition(
+      opacity: fade,
+      child: AnimatedBuilder(
+        animation: settle,
+        builder: (context, content) {
+          final dy = 12.0 * (1.0 - settle.value);
+          if (dy.abs() < 0.1) return content!;
+          return Transform.translate(offset: Offset(0, dy), child: content);
+        },
+        child: child,
+      ),
+    );
+  }
 }
 
 class ArchivePlaneRoute<T> extends PageRoute<T> {
@@ -61,11 +107,11 @@ class ArchivePlaneRoute<T> extends PageRoute<T> {
 
   @override
   Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 400);
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 340);
 
   @override
   Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 300);
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 260);
 
   @override
   Color? get barrierColor => null;

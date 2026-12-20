@@ -43,7 +43,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
   int _totalLikes = 0;
   bool _likeBusy = false;
   bool _bookmarkBusy = false;
-  late bool _bookmarked = widget.series.items.any((i) => i.bookmarked);
+  bool? _bookmarkOverride;
 
   @override
   void initState() {
@@ -87,7 +87,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
     try {
       final next = await ref.read(comicApiProvider).toggleBookmark(primaryId);
       if (!mounted) return;
-      setState(() => _bookmarked = next);
+      setState(() => _bookmarkOverride = next);
       ref.read(libraryControllerProvider.notifier).setBookmarkLocal(primaryId, next);
     } catch (e) {
       if (!mounted) return;
@@ -126,16 +126,21 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
     await ref.read(libraryControllerProvider.notifier).refreshProgress();
   }
 
-  ComicItem _preferredItem(SeriesGroup series) {
+  ComicItem? _preferredReadableItem(SeriesGroup series) {
     ComicItem? best;
     for (final item in series.items) {
+      if (item.isEpub) continue;
       final p = item.progress;
       if (p == null) continue;
       if (best == null || (p.updatedAt ?? '').compareTo(best.progress?.updatedAt ?? '') > 0) {
         best = item;
       }
     }
-    return best ?? series.first;
+    if (best != null) return best;
+    for (final item in series.items) {
+      if (!item.isEpub) return item;
+    }
+    return null;
   }
 
   @override
@@ -147,17 +152,17 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
 
     final libraryState = ref.watch(libraryControllerProvider);
     final series = _resolveLiveSeries(libraryState);
-    final isBookmarked = _bookmarkBusy ? _bookmarked : series.items.any((i) => i.bookmarked);
+    final isBookmarked = _bookmarkOverride ?? series.items.any((i) => i.bookmarked);
     final first = series.first;
-    final resumeItem = _preferredItem(series);
-    final resumeProgress = resumeItem.progress;
+    final readableItem = _preferredReadableItem(series);
+    final resumeProgress = readableItem?.progress;
     final latestProgress = series.progress;
     final formats = series.items.map((e) => e.ext.toUpperCase()).toSet().join(' / ');
     final progressLabel = latestProgress == null
         ? '尚未开始阅读'
         : '第 ${latestProgress.page}${latestProgress.totalPages > 0 ? '/${latestProgress.totalPages}' : ''} 页';
 
-    final epubOnly = resumeItem.isEpub;
+    final epubOnly = readableItem == null;
     final ctaLabel = epubOnly
         ? '请使用网页端阅读 EPUB'
         : (resumeProgress == null
@@ -177,8 +182,9 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     child: ArchivePart(
                       start: 0.04,
-                      end: 0.48,
-                      axis: ArchiveRevealAxis.horizontal,
+                      end: 0.44,
+                      axis: ArchiveRevealAxis.vertical,
+                      travel: const Offset(0, 6),
                       child: Row(
                         children: [
                           IconButton(
@@ -231,10 +237,10 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                         const SizedBox(width: 18),
                         Expanded(
                           child: ArchivePart(
-                            start: 0.10,
-                            end: 0.56,
-                            axis: ArchiveRevealAxis.horizontal,
-                            travel: const Offset(10, 0),
+                            start: 0.08,
+                            end: 0.50,
+                            axis: ArchiveRevealAxis.vertical,
+                            travel: const Offset(0, 8),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -333,7 +339,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                           final primaryBtn = SizedBox(
                             height: 48,
                             child: FilledButton.icon(
-                              onPressed: epubOnly ? null : () => _openItem(resumeItem),
+                              onPressed: epubOnly ? null : () => _openItem(readableItem),
                               style: FilledButton.styleFrom(
                                 backgroundColor: epubOnly ? c.surface2 : c.accent,
                                 foregroundColor: epubOnly ? c.muted : c.onAccent,
@@ -404,9 +410,10 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     child: ArchivePart(
-                      start: 0.28,
-                      end: 0.78,
-                      axis: ArchiveRevealAxis.horizontal,
+                      start: 0.24,
+                      end: 0.68,
+                      axis: ArchiveRevealAxis.vertical,
+                      travel: const Offset(0, 6),
                       child: ArchiveSection(
                         title: '目次 · 共 ${series.items.length} 卷',
                         code: 'WK-INDEX',
@@ -427,15 +434,15 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                         accent: c.accent,
                       );
                       return ArchivePart(
-                        start: 0.32,
-                        end: 0.90,
+                        start: 0.28,
+                        end: 0.80,
                         axis: ArchiveRevealAxis.vertical,
-                        travel: const Offset(0, 12),
+                        travel: const Offset(0, 10),
                         child: _VolumeCard(
                           index: index,
                           item: item,
                           novel: volNovel,
-                          onTap: () => _openItem(item),
+                          onTap: item.isEpub ? null : () => _openItem(item),
                         ),
                       );
                     },
@@ -540,26 +547,29 @@ class _VolumeCard extends StatelessWidget {
   final int index;
   final ComicItem item;
   final wk.Novel novel;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final progress = item.progress;
+    final epubDisabled = item.isEpub || onTap == null;
     final finished = progress != null && progress.totalPages > 0 && progress.ratio >= 0.98;
     final subtitle = <String>[
       item.ext.toUpperCase(),
-      if (item.pageCount > 0) '${item.pageCount} 页' else if (!item.isPdf) '页数待读取',
+      if (item.isEpub) '请使用网页端阅读' else if (item.pageCount > 0) '${item.pageCount} 页' else if (!item.isPdf) '页数待读取',
       if (progress != null)
         '读到 ${progress.page}${progress.totalPages > 0 ? '/${progress.totalPages}' : ''}',
     ].join(' · ');
 
-    return Material(
-      color: c.surface,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
+    return Opacity(
+      opacity: epubDisabled ? 0.66 : 1.0,
+      child: Material(
+        color: c.surface,
         borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
         child: Container(
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
@@ -606,7 +616,24 @@ class _VolumeCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (progress != null) ...[
+                        if (item.isEpub) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: c.surface2,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '仅网页端',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                color: c.muted,
+                              ),
+                            ),
+                          ),
+                        ] else if (progress != null) ...[
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -649,10 +676,15 @@ class _VolumeCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Icon(Icons.chevron_right_rounded, size: 20, color: c.code),
+              Icon(
+                epubDisabled ? Icons.language_rounded : Icons.chevron_right_rounded,
+                size: 18,
+                color: c.code,
+              ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

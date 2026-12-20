@@ -1,10 +1,8 @@
-/// PDF 本地缓存。
-///
-/// 说明（重要偏差）：企划书希望“Range 流式喂给渲染器”，但 pdfx 2.x 的
-/// 原生 PDFium 只暴露 openFile / openAsset / openData，没有 openUrl，
-/// 也就无法在渲染时按需取 byte range。所以这里退一步：带 Range 断点续传
-/// 把文件落到缓存目录，再用 PdfDocument.openFile 渲染（PDFium 内部 mmap，
-/// 内存占用可控）。同一本书第二次打开直接命中缓存，不再请求。
+/// 临时阅读缓冲（严格单本上限，绝不永久囤积看过的所有漫画）：
+/// - 仅在 `cacheDir/reader_tmp/` 中保留「当前正在读的 1 本」临时文件；
+/// - 切到另一本书时立刻清理上一本的临时文件，同时清扫旧版本遗留的 `cacheDir/pdf/`；
+/// - 使用 `.part` + 原子 rename 写入，支持 `CancelToken`（退出阅读即刻中止传输并删除半截文件）；
+/// - 401 严格比对发起请求时的 Bearer Token，避免旧会话迟到 401 误踢新登录。
 library;
 
 import 'dart:io';
@@ -24,144 +22,199 @@ class PdfCache {
 
   static final Map<String, Future<File>> _inFlight = {};
 
-  Future<File> _fileFor(ComicItem item) async {
+  static String _safeId(String raw) => raw.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+
+  Future<Directory> _tmpDir() async {
     final base = await getApplicationCacheDirectory();
-    final serverKey = api.baseUrl.hashCode.toRadixString(16);
-    final dir = Directory(p.join(base.path, 'pdf', serverKey));
+    // 清理旧版（v1.7.1 及之前）永久囤积的 cache/pdf 目录，释放用户手机空间。
+    final legacyDir = Directory(p.join(base.path, 'pdf'));
+    if (await legacyDir.exists()) {
+      try {
+        await legacyDir.delete(recursive: true);
+      } catch (_) {}
+    }
+    final dir = Directory(p.join(base.path, 'reader_tmp'));
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }
-    final safeId = item.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final stamp = item.mtime.replaceAll(RegExp(r'[^0-9]'), '');
-    return File(p.join(dir.path, '${safeId}_${stamp}_${item.size}.pdf'));
+    return dir;
   }
 
+  String _fileName(ComicItem item) {
+    final serverKey = api.baseUrl.hashCode.toRadixString(16);
+    final stamp = item.mtime.replaceAll(RegExp(r'[^0-9]'), '');
+    return '${serverKey}_${_safeId(item.id)}_${stamp}_${item.size}.pdf';
+  }
+
+  Future<void> _purgeOthers(Directory dir, String keepName) async {
+    try {
+      await for (final entity in dir.list()) {
+        final name = p.basename(entity.path);
+        if (name == keepName || name == '$keepName.part') continue;
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// 准备当前书籍的临时文件（仅保留当前这一本，切书即清旧文件）。
   Future<File> ensure(
     ComicItem item, {
     void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
   }) async {
-    final file = await _fileFor(item);
+    final dir = await _tmpDir();
+    final name = _fileName(item);
+    final file = File(p.join(dir.path, name));
     final key = file.path;
-    final running = _inFlight[key];
-    if (running != null) {
-      return running;
+
+    // 切书时先删掉其它书的临时文件，手机上永远最多只有当前 1 本。
+    await _purgeOthers(dir, name);
+
+    if (await file.exists()) {
+      final len = await file.length();
+      if (len > 0 && (item.size <= 0 || len == item.size)) {
+        onProgress?.call(len, item.size > 0 ? item.size : len);
+        return file;
+      }
+      try {
+        await file.delete();
+      } catch (_) {}
     }
 
-    final future = _ensureInternal(item, file, onProgress: onProgress);
-    _inFlight[key] = future;
+    final existingTask = _inFlight[key];
+    if (existingTask != null) {
+      return existingTask;
+    }
+
+    final task = _fetchToTemp(
+      item,
+      file: file,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
+    );
+    _inFlight[key] = task;
     try {
-      return await future;
+      return await task;
     } finally {
-      if (identical(_inFlight[key], future)) {
+      if (identical(_inFlight[key], task)) {
         _inFlight.remove(key);
       }
     }
   }
 
-  Future<void> evict(ComicItem item) async {
-    try {
-      final file = await _fileFor(item);
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } catch (_) {}
-  }
-
-  static Future<void> clearAll() async {
-    try {
-      final base = await getApplicationCacheDirectory();
-      final dir = Directory(p.join(base.path, 'pdf'));
-      if (await dir.exists()) {
-        await dir.delete(recursive: true);
-      }
-    } catch (_) {}
-  }
-
-  Future<File> _ensureInternal(
-    ComicItem item,
-    File file, {
+  Future<File> _fetchToTemp(
+    ComicItem item, {
+    required File file,
     void Function(int received, int total)? onProgress,
+    CancelToken? cancelToken,
   }) async {
-    var existing = 0;
-    if (await file.exists()) {
-      existing = await file.length();
-    }
-    if (item.size > 0 && existing >= item.size) {
-      onProgress?.call(existing, item.size);
-      return file;
+    final partFile = File('${file.path}.part');
+    if (await partFile.exists()) {
+      try {
+        await partFile.delete();
+      } catch (_) {}
     }
 
-    final headers = <String, String>{
-      ...api.authHeaders(),
-      if (existing > 0) 'Range': 'bytes=$existing-',
-    };
-
+    final sentToken = api.tokens.current;
     Response<ResponseBody> resp;
     try {
       resp = await api.dio.get<ResponseBody>(
         api.filePath(item.id),
+        cancelToken: cancelToken,
         options: Options(
           responseType: ResponseType.stream,
-          headers: headers,
+          headers: api.authHeaders(),
           validateStatus: (s) => s != null && s < 500,
         ),
       );
     } on DioException catch (e) {
+      if (CancelToken.isCancel(e)) {
+        throw ApiFailure('已取消载入');
+      }
       throw ApiFailure.fromDio(e);
     }
 
     final status = resp.statusCode ?? 0;
     if (status == 401) {
-      api.onUnauthorized?.call();
+      final current = api.tokens.current;
+      if (sentToken != null && sentToken == current) {
+        api.onUnauthorized?.call();
+      }
       throw ApiFailure('登录已过期，请重新登录', status: 401);
     }
-    if (status == 416) {
-      // 服务端认为已经取完了。
-      return file;
-    }
-    if (status != 200 && status != 206) {
-      throw ApiFailure('下载 PDF 失败（HTTP $status）', status: status);
+    if (status != 200) {
+      throw ApiFailure('载入漫画失败（HTTP $status）', status: status);
     }
 
-    final total = _totalBytes(resp.headers, existing, item.size);
     final body = resp.data;
     if (body == null) {
-      throw ApiFailure('下载 PDF 失败：响应为空');
+      throw ApiFailure('载入漫画失败：响应为空');
     }
+    final contentLen = int.tryParse(resp.headers.value('content-length') ?? '') ?? 0;
+    final total = contentLen > 0 ? contentLen : item.size;
 
-    final sink = file.openWrite(
-      mode: existing > 0 && status == 206 ? FileMode.append : FileMode.write,
-    );
-    var received = status == 206 ? existing : 0;
+    final sink = partFile.openWrite(mode: FileMode.write);
+    var received = 0;
+    var ok = false;
     try {
       await for (final chunk in body.stream) {
+        if (cancelToken?.isCancelled == true) {
+          throw ApiFailure('已取消载入');
+        }
         sink.add(chunk);
         received += chunk.length;
-        if (onProgress != null) onProgress(received, total);
+        onProgress?.call(received, total);
       }
-    } finally {
       await sink.flush();
+      ok = true;
+    } finally {
       await sink.close();
+      if (!ok) {
+        try {
+          if (await partFile.exists()) await partFile.delete();
+        } catch (_) {}
+      }
     }
 
-    if (total > 0 && received < total) {
-      throw ApiFailure('PDF 下载不完整（$received/$total 字节），可重试续传');
+    if (received <= 0 || (contentLen > 0 && received < contentLen)) {
+      try {
+        if (await partFile.exists()) await partFile.delete();
+      } catch (_) {}
+      throw ApiFailure('载入不完整，请重试');
     }
+
+    if (await file.exists()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
+    await partFile.rename(file.path);
     return file;
   }
 
-  int _totalBytes(Headers headers, int existing, int declared) {
-    if (declared > 0) return declared;
-    final range = headers.value('content-range');
-    if (range != null) {
-      final slash = range.lastIndexOf('/');
-      if (slash >= 0) {
-        final parsed = int.tryParse(range.substring(slash + 1).trim());
-        if (parsed != null && parsed > 0) return parsed;
+  Future<void> evict(ComicItem item) async {
+    try {
+      final dir = await _tmpDir();
+      final file = File(p.join(dir.path, _fileName(item)));
+      if (await file.exists()) await file.delete();
+      final part = File('${file.path}.part');
+      if (await part.exists()) await part.delete();
+    } catch (_) {}
+  }
+
+  /// 清空所有阅读器临时缓冲文件（退出登录 / 设置清缓存时调用）。
+  static Future<void> clearAll() async {
+    _inFlight.clear();
+    try {
+      final base = await getApplicationCacheDirectory();
+      for (final sub in ['reader_tmp', 'pdf']) {
+        final dir = Directory(p.join(base.path, sub));
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
       }
-    }
-    final len = int.tryParse(headers.value('content-length') ?? '') ?? 0;
-    if (len > 0) return len + (existing > 0 ? existing : 0);
-    return 0;
+    } catch (_) {}
   }
 }

@@ -2895,11 +2895,17 @@ function closeEpubReader() {
   document.body.classList.remove('reader-mode');
   window._libraryNeedsRefresh = true;
   try {
-    const backTab = closingId && typeof showDetailForComic === 'function' ? 'detail' : 'comic';
-    history.replaceState(null, '', '#' + backTab);
+    const backHash = closingId && typeof showDetailForComic === 'function'
+      ? '#detail/' + encodeURIComponent(closingId)
+      : '#comic';
+    history.replaceState(null, '', backHash);
   } catch (e) {}
-  if (closingId && typeof showDetailForComic === 'function') showDetailForComic(closingId);
-  else loadLibraryData();
+  if (closingId && typeof showDetailForComic === 'function') {
+    window._replaceNextDetailHistory = true;
+    showDetailForComic(closingId);
+  } else {
+    loadLibraryData();
+  }
 
   if (el) {
     el.classList.remove('entering');

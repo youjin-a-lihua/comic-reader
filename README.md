@@ -66,7 +66,7 @@ sudo chmod -R a+rX /path/to/comics    # 漫画目录
 
 ```bash
 curl -s http://127.0.0.1:3000/healthz
-# {"ok":true,"version":"1.7.1","uptime":12,"scanReady":true,"online":false}
+# {"ok":true,"version":"1.7.2","uptime":12,"scanReady":true,"online":false}
 ```
 
 ## 升级与备份
@@ -122,10 +122,19 @@ npm start            # 或 npm run dev（热重载）；默认 http://localhost:
 
 ## 开源许可
 
-- **服务端与 Web 前端**（除 `client/` 外的所有文件及 Docker 镜像）：**MIT License**。
-- **Flutter Android 客户端（`client/`）**：复用并改造自 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) 的 UI 与动效层，遵循 **GNU General Public License v2.0（GPL-2.0）**，详见 [client/LICENSE](client/LICENSE) 与 [client/NOTICE](client/NOTICE)。
+- **服务端与 Web 前端**（除 `client/` 外的所有文件及 Docker 镜像）：**MIT License**，详见根目录 [LICENSE](LICENSE)。
+- **Flutter Android 客户端（`client/`）**：复用并改造自 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) 的 UI 与动效层，遵循 **GNU General Public License（GPL-2.0 / GPL-3.0）**，详见 [client/LICENSE](client/LICENSE)、[client/GPL-3.0.txt](client/GPL-3.0.txt) 与 [client/NOTICE](client/NOTICE)。
 
 ## 更新记录
+
+### 1.7.2（2026-12-20）
+
+重构与修复
+
+- **Android 阅读器重构（对齐网页端）**：移除存在多页崩溃隐患的 `pdfx` 依赖，改为 Android 原生 `PdfRenderer` 单线程串行通道（每页渲染完毕立即释放，彻底根治第 2 页起 `PdfRendererException`）；PDF 与 CBZ/CBR 默认采用与网页端一致的**卷轴连续竖向滚动**并支持一键切换单页翻页、全屏沉浸悬浮控制栏与双指缩放
+- **零囤积单本临时缓冲**：阅读缓冲仅保留当前正在阅读的 1 本临时文件（`reader_tmp/`），切书立即清扫上一本与旧版 `pdf/` 囤积目录，支持退出中止下载与原子重命名；弱化加载提示为轻量化顶部细条
+- **Android 动效与交互优化**：详情页路由改为原地纸面微升淡入（保留边缘右滑跟手返回），彻底消除与封面飞入动画的左右打架；首页改为常驻页签栈（保留滚动位置与页码，切页不再二次重建 3D 书架）；补齐进度上报断网恢复重试、2.0x 大字号零溢出、EPUB 卷目禁用态、搜索清空取消防抖与登出/401 全量清缓存
+- **Web 与 CI 修复**：修复 `.github/workflows/docker.yml` YAML 换行语法错误以恢复 GHCR 多标签自动构建与 `latest` 同步；补齐根目录 MIT [LICENSE](LICENSE) 与 `client/GPL-3.0.txt`；修复深滚动切页短暂露白与 EPUB 退出后的浏览器后退循环
 
 ### 1.7.1（2026-12-20）
 

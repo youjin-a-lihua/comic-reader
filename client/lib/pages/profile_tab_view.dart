@@ -209,8 +209,8 @@ class ProfileTabView extends ConsumerWidget {
             children: [
               ListTile(
                 leading: Icon(Icons.cleaning_services_outlined, size: 20, color: c.accent),
-                title: Text('清除封面缓存', style: t.cardTitle),
-                subtitle: Text('释放封面内存、图片与 PDF 磁盘缓存', style: t.small),
+                title: Text('清除本地缓存', style: t.cardTitle),
+                subtitle: Text('释放封面图与阅读临时缓冲', style: t.small),
                 trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.code),
                 onTap: () async {
                   clearCoverMemoryCache();
@@ -221,7 +221,7 @@ class ProfileTabView extends ConsumerWidget {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context)
                     ..hideCurrentSnackBar()
-                    ..showSnackBar(const SnackBar(content: Text('已清除封面与 PDF 缓存')));
+                    ..showSnackBar(const SnackBar(content: Text('已清除封面与阅读临时缓冲')));
                 },
               ),
               Divider(height: 1, color: c.hairline),
@@ -229,7 +229,6 @@ class ProfileTabView extends ConsumerWidget {
                 leading: Icon(Icons.logout_rounded, size: 20, color: c.danger),
                 title: Text('退出登录', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: c.danger)),
                 onTap: () async {
-                  resetCoverUrls();
                   await ref.read(sessionProvider.notifier).logout();
                 },
               ),

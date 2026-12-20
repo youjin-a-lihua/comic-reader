@@ -229,6 +229,15 @@ class SeriesGroup {
     return items.isEmpty ? '' : first.displayTitle;
   }
 
+  /// 系列内所有卷的最新修改时间（用于「按最新」排序与「最新入库」书架）。
+  String get latestMtime {
+    var best = '';
+    for (final it in items) {
+      if (it.mtime.compareTo(best) > 0) best = it.mtime;
+    }
+    return best;
+  }
+
   /// 系列里最近读过的进度（用于卡片进度条）。
   ProgressInfo? get progress {
     ProgressInfo? best;

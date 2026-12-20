@@ -1,7 +1,7 @@
 name: client
 description: 鸽子漫画 · Android 客户端（comic-reader 的 Flutter 前端）
 publish_to: 'none'
-version: 1.7.1+17
+version: 1.7.2+18
 
 environment:
   sdk: ^3.14.0
@@ -31,7 +31,6 @@ dependencies:
   diff_match_patch: ^0.4.1
   xml: ^7.0.1
   crypto: ^3.0.6
-  pdfx: ^2.11.1
   synchronized: ^3.3.0+3
   cached_network_image: ^4.1.1
   flutter_cache_manager: ^3.6.0

@@ -16,6 +16,8 @@ import 'package:client/design/wk_scope.dart';
 import 'package:client/design/wk_tokens.dart';
 import 'package:client/pages/archive_home_page.dart';
 import 'package:client/pages/book_detail_page.dart';
+import 'package:client/pages/login_page.dart';
+import 'package:client/pages/search_page.dart';
 import 'package:client/reader/progress_tracker.dart';
 import 'package:client/state/session.dart';
 import 'package:client/wenku/app_palette.dart';
@@ -193,6 +195,14 @@ class _FakeComicApi extends ComicApi {
   Future<bool> toggleBookmark(String comicId) async {
     bookmarked = !bookmarked;
     return bookmarked;
+  }
+
+  final List<String> searchQueries = [];
+
+  @override
+  Future<List<ComicItem>> search(String query, {String? type, int limit = 120}) async {
+    searchQueries.add(query);
+    return const [];
   }
 
   @override
@@ -453,17 +463,23 @@ void main() {
     resetCoverUrls();
   });
 
-  testWidgets('ArchiveHomePage 切页结束不二次重建书架且默认按最新使用 mtime 排序', (tester) async {
+  testWidgets('ArchiveHomePage 切页保留已访问页签状态且默认按最新使用 latestMtime 排序', (tester) async {
     final app = await _buildTestApp();
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();
+
+    final tab0Carousel = find.descendant(
+      of: find.byKey(const ValueKey('tab-slot-0')),
+      matching: find.byType(ArchiveFileCarousel),
+    );
+    final tab0StateBefore = tester.state(tab0Carousel);
 
     // 切换到「小说」页签，记录过渡中的 Carousel State，动画完成后应保持同一个 State 实例
     await tester.tap(find.text('小说').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
     final incomingCarousel = find.descendant(
-      of: find.byKey(const ValueKey('tab-incoming')),
+      of: find.byKey(const ValueKey('tab-slot-1')),
       matching: find.byType(ArchiveFileCarousel),
     );
     final stateDuring = tester.state(incomingCarousel);
@@ -471,15 +487,27 @@ void main() {
     final stateAfter = tester.state(incomingCarousel);
     expect(identical(stateAfter, stateDuring), isTrue);
 
-    // 切换到「全库」，验证默认「按最新」严格按 mtime 排序（12-03 小说排在 12-01 漫画前，不被 12-20 阅读进度顶走）
+    // 切回「漫画」页签，原书架 State 仍保留，不触发重建或二次入场
+    await tester.tap(find.text('漫画').last);
+    await tester.pumpAndSettle();
+    expect(identical(tester.state(tab0Carousel), tab0StateBefore), isTrue);
+
+    // 切换到「全库」，验证默认「按最新」严格按 latestMtime 排序（12-03 小说排在 12-02 漫画前，不被 12-20 阅读进度顶走）
     await tester.tap(find.text('全库').last);
     await tester.pumpAndSettle();
 
-    final scrollView = tester.widget<CustomScrollView>(find.byType(CustomScrollView).first);
+    final tab2Scroll = find.descendant(
+      of: find.byKey(const ValueKey('tab-slot-2')),
+      matching: find.byType(CustomScrollView),
+    );
+    final scrollView = tester.widget<CustomScrollView>(tab2Scroll);
     scrollView.controller!.jumpTo(scrollView.controller!.position.maxScrollExtent);
     await tester.pumpAndSettle();
 
-    final gridFinder = find.byType(SliverGrid);
+    final gridFinder = find.descendant(
+      of: find.byKey(const ValueKey('tab-slot-2')),
+      matching: find.byType(SliverGrid),
+    );
     final novelFinder = find.descendant(of: gridFinder, matching: find.text('测试轻小说乙'));
     final comicFinder = find.descendant(of: gridFinder, matching: find.text('测试漫画甲'));
     expect(novelFinder, findsOneWidget);
@@ -490,10 +518,140 @@ void main() {
     );
   });
 
-  testWidgets('ArchiveHomePage 在 320x640 与 1.5x 字号下无 RenderFlex 溢出异常', (tester) async {
+  testWidgets('ReadingProgressTracker 网络失败恢复 _dirty 并在退出 flushNow 时重试落库', (tester) async {
+    final api = _FakeComicApi(_FakeTokenStore());
+    var attempt = 0;
+    api.onSaveProgress = (comicId, page, totalPages, seconds) async {
+      attempt++;
+      if (attempt == 1) {
+        throw Exception('network down');
+      }
+      return ProgressInfo(page: page, totalPages: totalPages, seconds: seconds);
+    };
+
+    final tracker = ReadingProgressTracker(
+      api: api,
+      comicId: '111111111111',
+      page: 1,
+      totalPages: 24,
+    )..start();
+
+    tracker.updatePage(7, totalPages: 24);
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(attempt, 1);
+    expect(tracker.flushedCount, 0);
+    expect(tracker.lastError, isNotNull);
+
+    // 网络恢复后退出触发 flushNow()，必须补发第 7 页并成功落库
+    await tracker.flushNow();
+    expect(attempt, 2);
+    expect(tracker.flushedCount, 1);
+    expect(tracker.lastError, isNull);
+    expect(api.savedProgressCalls.last.page, 7);
+    tracker.dispose();
+  });
+
+  test('SeriesGroup.latestMtime 取多卷中的最新入库时间', () {
+    final multiVol = _FakeComicApi.sampleLibrary.series.first;
+    expect(multiVol.first.mtime, '2026-12-01T10:00:00Z');
+    expect(multiVol.latestMtime, '2026-12-02T10:00:00Z');
+  });
+
+  testWidgets('BookDetailPage 兜底书目收藏不回弹且 EPUB 卷显示仅网页端标识', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = _FakeTokenStore();
+    final api = _FakeComicApi(store);
+    const epubSeries = SeriesGroup(
+      name: '外链轻小说丙',
+      count: 1,
+      items: [
+        ComicItem(
+          id: '999999999999',
+          name: '外链轻小说丙 1',
+          label: '外链轻小说丙 1',
+          volumeNo: '1',
+          ext: 'epub',
+          series: '外链轻小说丙',
+          type: 'novel',
+          tags: ['日常'],
+          authors: ['作者丙'],
+          size: 512,
+          pageCount: 80,
+          mtime: '2026-12-05T10:00:00Z',
+          hasCover: false,
+          coverV: 1,
+          bookmarked: false,
+        ),
+      ],
+    );
+    final novel = novelFromSeries(epubSeries, api: api, accent: WkPalette.sea.accent);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          tokenStoreProvider.overrideWithValue(store),
+          comicApiProvider.overrideWithValue(api),
+        ],
+        child: WkScope(
+          colors: const WkColors(dark: false, palette: WkPalette.sea),
+          type: WkType(const WkColors(dark: false, palette: WkPalette.sea)),
+          child: MaterialApp(
+            home: BookDetailPage(
+              series: epubSeries,
+              novel: novel,
+              heroTag: 'test-epub-hero',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('请使用网页端阅读 EPUB'), findsOneWidget);
+    expect(find.text('仅网页端'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('收藏'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('取消收藏'), findsOneWidget);
+  });
+
+  testWidgets('SearchPage 清空按钮取消待触发的防抖搜索', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = _FakeTokenStore();
+    final api = _FakeComicApi(store);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          tokenStoreProvider.overrideWithValue(store),
+          comicApiProvider.overrideWithValue(api),
+        ],
+        child: WkScope(
+          colors: const WkColors(dark: false, palette: WkPalette.sea),
+          type: WkType(const WkColors(dark: false, palette: WkPalette.sea)),
+          child: const MaterialApp(home: SearchPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '异世界');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byTooltip('清空'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(api.searchQueries, isEmpty);
+    expect(find.text('输入关键词开始检索档案馆'), findsOneWidget);
+  });
+
+  testWidgets('ArchiveHomePage 与 LoginPage 在 320x640 与 2.0x 字号下无 RenderFlex 溢出异常', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
-    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -513,6 +671,27 @@ void main() {
     await tester.pumpAndSettle();
     final sv = tester.widget<CustomScrollView>(find.byType(CustomScrollView).first);
     sv.controller?.jumpTo(sv.controller!.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    // 同时检验 LoginPage 在 320x640 + 2.0x 字号下无溢出
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final store = _FakeTokenStore();
+    final api = _FakeComicApi(store);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          tokenStoreProvider.overrideWithValue(store),
+          comicApiProvider.overrideWithValue(api),
+        ],
+        child: WkScope(
+          colors: const WkColors(dark: false, palette: WkPalette.sea),
+          type: WkType(const WkColors(dark: false, palette: WkPalette.sea)),
+          child: const MaterialApp(home: LoginPage()),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);

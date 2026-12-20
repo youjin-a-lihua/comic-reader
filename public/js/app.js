@@ -9,7 +9,7 @@ let lastLibVersion = '';
 // Author whose works the 作者作品 page is showing; also carried in the URL hash.
 let currentAuthorName = '';
 // Bump together with the ?v= values in index.html; shown on 我的 so a stale bundle is visible.
-const APP_BUILD = 'v7.6-20261220';
+const APP_BUILD = 'v7.6.1-20261220';
 const _PEER_TAB_ORDER = ['comic', 'novel', 'all', 'online', 'ranking', 'profile'];
 const _presentedCovers = new Set();
 // Visual language: 'wenku' (Wenku8 archive paper + cream glass) or 'apple' (fluid glass).
@@ -745,7 +745,8 @@ function switchPage(tab, opts) {
   try {
 // Returning from the reader must overwrite its history entry, otherwise every close leaves an
 // extra #detail entry behind and the browser back button needs two taps.
-    const fromReader = /^#reader\//.test(location.hash);
+    const fromReader = /^#reader\//.test(location.hash) || !!window._replaceNextDetailHistory;
+    if (window._replaceNextDetailHistory) window._replaceNextDetailHistory = false;
     const replace = fromReader || _initialRoute || !!(opts && opts.replace);
 // A deep-linked sub-page is the entry point, not something the user navigated into.
     const sub = _initialRoute ? null
@@ -1000,7 +1001,7 @@ async function renderPage(tab, opts = {}) {
     if (opts && opts.isBack) pageEl.classList.add('page-settled-back');
     if (willAnimate && opts && opts.isBack) pageEl.classList.add('page-restoring');
     if (willAnimate && !isPeerAnim) pageEl.classList.add('page-no-anim');
-    if (isPeerAnim) pageEl.classList.add('page-peer-settled');
+    if (isPeerAnim || deepScrolledPeer) pageEl.classList.add('page-peer-settled');
     else pageEl.classList.remove('page-peer-settled');
     if (tab === 'detail' && opts && opts.transition === 'push') {
       clearTimeout(pageEl._detailEnterTimer);
@@ -1050,7 +1051,7 @@ async function renderPage(tab, opts = {}) {
 
   if (opts && typeof opts.restoreScrollY === 'number' && opts.restoreScrollY >= 0) {
     window.scrollTo(0, opts.restoreScrollY);
-  } else if (tab === 'detail' || tab === 'author' || deepScrolledPeer) {
+  } else if (tab === 'detail' || tab === 'author' || requestedPeer) {
     window.scrollTo(0, 0);
   }
 

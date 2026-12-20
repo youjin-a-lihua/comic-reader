@@ -303,7 +303,7 @@ class ComicApi {
     if (code == 401) {
       final sent = resp.requestOptions.headers['Authorization']?.toString();
       final current = tokens.current;
-      if (current == null || current.isEmpty || sent == null || sent == 'Bearer $current') {
+      if (current == null || current.isEmpty || sent == 'Bearer $current') {
         onUnauthorized?.call();
       }
       throw ApiFailure('登录已过期，请重新登录', status: 401);

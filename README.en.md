@@ -66,7 +66,7 @@ The image ships a `HEALTHCHECK` probing `GET /healthz` (unauthenticated, no disk
 
 ```bash
 curl -s http://127.0.0.1:3000/healthz
-# {"ok":true,"version":"1.7.1","uptime":12,"scanReady":true,"online":false}
+# {"ok":true,"version":"1.7.2","uptime":12,"scanReady":true,"online":false}
 ```
 
 ## Upgrading & backup
@@ -122,10 +122,19 @@ Requires Node.js ≥ 20 (`sharp` ships prebuilt binaries, no local compilation).
 
 ## License
 
-- **Server & Web frontend** (everything outside `client/`, including the Docker image): **MIT License**.
-- **Flutter Android client (`client/`)**: incorporates UI and motion primitives adapted from [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) under the **GNU General Public License v2.0 (GPL-2.0)** — see [client/LICENSE](client/LICENSE) and [client/NOTICE](client/NOTICE).
+- **Server & Web frontend** (everything outside `client/`, including the Docker image): **MIT License** — see root [LICENSE](LICENSE).
+- **Flutter Android client (`client/`)**: incorporates UI and motion primitives adapted from [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) under the **GNU General Public License (GPL-2.0 / GPL-3.0)** — see [client/LICENSE](client/LICENSE), [client/GPL-3.0.txt](client/GPL-3.0.txt), and [client/NOTICE](client/NOTICE).
 
 ## Changelog
+
+### 1.7.2 (2026-12-20)
+
+Rebuilt & Fixed
+
+- **Android Reader Web-Parity Rebuild**: Replaced `pdfx` with a native Android `PdfRenderer` single-threaded serial MethodChannel (immediate `page.close()` after each render, eliminating page 2+ `PdfRendererException`); both PDF and CBZ/CBR now default to continuous **vertical scroll** (matching Web) with 1-tap single-page toggle, immersive tap-to-toggle translucent HUD, and pinch zoom.
+- **Ephemeral Single-Book Temp Buffer**: Replaced unbounded `cache/pdf/` hoarding with a single-book `reader_tmp/` buffer that auto-purges previous books on switch, sweeps legacy `pdf/` cache, supports `CancelToken` abort + atomic `.part` rename, and uses a subtle Web-style loading bar.
+- **Android Motion & UX Polish**: Switched `ArchivePaperRoute` to an in-place paper settle (preserving swipe-back edge gesture) so it no longer fights `PaperCoverFlight`; adopted retained-tab `Stack` in `ArchiveHomePage` (preserving scroll/page state with zero shelf replay); fixed progress tracker retry on network failure, 2.0x text-scale overflow, EPUB volume disablement, search clear debounce cancel, and full cache clearing on logout/401.
+- **Web & CI Fixes**: Fixed YAML syntax in `.github/workflows/docker.yml` so GHCR multi-tag + `:latest` publishing succeeds; added root MIT [LICENSE](LICENSE) and `client/GPL-3.0.txt`; fixed deep-scroll tab blank flash and EPUB close browser-Back history trap.
 
 ### 1.7.1 (2026-12-20)
 

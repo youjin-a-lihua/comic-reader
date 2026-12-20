@@ -20,13 +20,23 @@ class OnlineTabView extends ConsumerWidget {
     final library = ref.watch(libraryControllerProvider);
     final data = library.data;
 
+    final isInitialLoading = library.loading && !library.hasData;
+    final hasError = library.error != null;
+    final statusColor = hasError ? c.warn : (isInitialLoading ? c.accent : c.ok);
+    final statusTitle = hasError
+        ? '连接异常'
+        : (isInitialLoading ? '正在连接主档案馆…' : '主档案馆连接正常');
+    final statusBadge = hasError
+        ? 'OFFLINE'
+        : (library.refreshing || isInitialLoading ? 'SYNCING' : 'READY');
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 108),
       children: [
         const ArchiveSection(
           title: '本地书库同步',
           code: 'WK-ONLINE',
-          subtitle: '实时同步服务端已入库的馆藏与阅读进度',
+          subtitle: '手动同步服务端已入库的馆藏与阅读进度',
         ),
         const SizedBox(height: 16),
         Container(
@@ -46,18 +56,18 @@ class OnlineTabView extends ConsumerWidget {
                     width: 10,
                     height: 10,
                     decoration: BoxDecoration(
-                      color: library.error == null ? c.ok : c.warn,
+                      color: statusColor,
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      library.error == null ? '主档案馆连接正常' : '连接异常',
+                      statusTitle,
                       style: t.rowTitle,
                     ),
                   ),
-                  ArchiveCode(library.refreshing ? 'SYNCING' : 'ACTIVE'),
+                  ArchiveCode(statusBadge),
                 ],
               ),
               const SizedBox(height: 12),
@@ -133,7 +143,7 @@ class OnlineTabView extends ConsumerWidget {
                     Text('在线图源与网页端功能', style: t.cardTitle),
                     const SizedBox(height: 4),
                     Text(
-                      '在线图源与下载任务请在网页端使用；客户端实时同步服务端已入库的馆藏与阅读进度。',
+                      '在线图源与下载任务请在网页端使用；客户端支持手动同步服务端已入库的馆藏与阅读进度。',
                       style: t.meta,
                     ),
                   ],

@@ -121,8 +121,7 @@ jobs:
           META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
-          mapfile -t TAG_LIST < <(printf '%s
-' "$META_TAGS" | sed '/^[[:space:]]*$/d')
+          mapfile -t TAG_LIST < <(printf '%s\n' "$META_TAGS" | sed '/^[[:space:]]*$/d')
           if [ "${#TAG_LIST[@]}" -eq 0 ]; then
             echo "ERROR: no tags produced by metadata-action" >&2
             exit 1
@@ -142,14 +141,12 @@ jobs:
           META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           set -euo pipefail
-          mapfile -t TAG_LIST < <(printf '%s
-' "$META_TAGS" | sed '/^[[:space:]]*$/d')
+          mapfile -t TAG_LIST < <(printf '%s\n' "$META_TAGS" | sed '/^[[:space:]]*$/d')
           EXPECTED_DIGEST=""
           for t in "${TAG_LIST[@]}"; do
             echo "Verifying $t"
             OUT=$(docker buildx imagetools inspect "$t")
-            DIGEST=$(printf '%s
-' "$OUT" | awk '/Digest:/ {print $2; exit}')
+            DIGEST=$(printf '%s\n' "$OUT" | awk '/Digest:/ {print $2; exit}')
             if [ -z "$DIGEST" ]; then
               echo "ERROR: failed to read digest for $t" >&2
               exit 1

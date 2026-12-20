@@ -3,7 +3,9 @@ Comic Reader Android Client (client/)
 
 The Flutter Android client in this `client/` directory incorporates UI presentation
 and archive motion modules adapted from Wenku8_Flutter (https://github.com/mikufoxxx/Wenku8_Flutter)
-under the GNU General Public License v2.0 (see client/LICENSE).
+under the GNU General Public License (see client/LICENSE and client/GPL-3.0.txt).
+
+The Node.js server and Web frontend outside `client/` remain licensed under MIT (see root LICENSE).
 
 Local modifications to upstream Wenku8_Flutter files in client/lib/wenku/:
 - legacy_cover.dart: injected configurable `remoteLoader` for authenticated server covers

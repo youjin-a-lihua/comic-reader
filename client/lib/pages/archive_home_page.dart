@@ -39,9 +39,10 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
   int _tab = 0; // 0 漫画, 1 小说, 2 全库, 3 在线, 4 排行, 5 我的
   int _prevTab = 0;
   double _tabDir = 1.0;
+  final Set<int> _visitedTabs = {0};
   late final AnimationController _tabAnim = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 400),
+    duration: const Duration(milliseconds: 340),
     value: 1.0,
   );
   late final AnimationController _catalogFade = AnimationController(
@@ -53,15 +54,18 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     parent: _catalogFade,
     curve: Curves.easeOutCubic,
   );
-  final ScrollController _scrollController = ScrollController();
+  final List<ScrollController> _tabScrollControllers = List.generate(3, (_) => ScrollController());
+  final List<int> _pageByTab = [0, 0, 0];
+  final List<String?> _tagByTab = [null, null, null];
 
-  int _page = 0;
   int _sort = 0; // 0 按最新, 1 按系列, 2 按书名
   int _shelfSource = 0; // 0 最新入库, 1 为你推荐, 2 正在阅读, 3 收藏
   bool _listLayout = false;
   bool _showTags = false;
-  String? _selectedTag;
   final Map<String, Object> _heroScopes = {};
+
+  ScrollController _scrollCtrlFor(int tabIndex) => _tabScrollControllers[tabIndex.clamp(0, 2)];
+  String? get _activeTag => _tab <= 2 ? _tagByTab[_tab] : null;
 
   Object _heroScope(String key) => _heroScopes.putIfAbsent(key, Object.new);
 
@@ -94,7 +98,9 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
   void dispose() {
     _tabAnim.dispose();
     _catalogFade.dispose();
-    _scrollController.dispose();
+    for (final sc in _tabScrollControllers) {
+      sc.dispose();
+    }
     super.dispose();
   }
 
@@ -104,22 +110,28 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     } else {
       _catalogFade.value = 1.0;
     }
-    if (scrollTop && _scrollController.hasClients && _scrollController.offset > 0) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 260),
-        curve: Curves.easeOutCubic,
-      );
+    if (scrollTop && _tab <= 2) {
+      final sc = _scrollCtrlFor(_tab);
+      if (sc.hasClients && sc.offset > 0) {
+        sc.animateTo(
+          0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      }
     }
   }
 
   void _scrollToTop(int index) {
-    if (index <= 2 && _scrollController.hasClients && _scrollController.offset > 0) {
-      _scrollController.animateTo(
-        0,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
+    if (index <= 2) {
+      final sc = _scrollCtrlFor(index);
+      if (sc.hasClients && sc.offset > 0) {
+        sc.animateTo(
+          0,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      }
     }
   }
 
@@ -130,10 +142,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
       _prevTab = _tab;
       _tabDir = next > _tab ? 1.0 : -1.0;
       _tab = next;
-      if (next <= 2) {
-        _page = 0;
-        _selectedTag = null;
-      }
+      _visitedTabs.add(next);
     });
     if (disableAnim) {
       _tabAnim.value = 1.0;
@@ -178,7 +187,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     } else if (_sort == 2) {
       units.sort((a, b) => a.first.displayTitle.compareTo(b.first.displayTitle));
     } else {
-      units.sort((a, b) => b.first.mtime.compareTo(a.first.mtime));
+      units.sort((a, b) => b.latestMtime.compareTo(a.latestMtime));
     }
     return units;
   }
@@ -226,7 +235,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
         return bookmarked.take(18).toList();
       default:
         final newest = List<SeriesGroup>.of(tabUnits)
-          ..sort((a, b) => b.first.mtime.compareTo(a.first.mtime));
+          ..sort((a, b) => b.latestMtime.compareTo(a.latestMtime));
         return newest.take(18).toList();
     }
   }
@@ -254,8 +263,8 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
       ),
     );
     controller.dispose();
-    if (result != null && mounted) {
-      setState(() => _page = (result - 1).clamp(0, pageCount - 1));
+    if (result != null && mounted && _tab <= 2) {
+      setState(() => _pageByTab[_tab] = (result - 1).clamp(0, pageCount - 1));
       _pulseCatalog(scrollTop: true);
     }
   }
@@ -278,10 +287,12 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
         : '${meta.prefix} · ARCHIVE';
 
     final animating = _tabAnim.isAnimating && _prevTab != _tab;
-    final incoming = KeyedSubtree(
-      key: ValueKey('tab-page-$_tab'),
-      child: _pageForTab(_tab, state),
-    );
+    final orderedTabs = <int>[
+      for (var i = 0; i < _headerMeta.length; i++)
+        if (_visitedTabs.contains(i) && i != _tab && !(animating && i == _prevTab)) i,
+      if (animating && _visitedTabs.contains(_prevTab)) _prevTab,
+      _tab,
+    ];
 
     return Scaffold(
       backgroundColor: c.bg,
@@ -306,12 +317,12 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                       if (_tab <= 2) ...[
                         _iconButton(Icons.search, '搜索', () => context.push('/search')),
                         _iconButton(
-                          _showTags || _selectedTag != null
+                          _showTags || _activeTag != null
                               ? Icons.sell_rounded
                               : Icons.sell_outlined,
                           '标签筛选',
                           () => setState(() => _showTags = !_showTags),
-                          active: _showTags || _selectedTag != null,
+                          active: _showTags || _activeTag != null,
                         ),
                         _iconButton(
                           _listLayout ? Icons.grid_view_rounded : Icons.view_list_rounded,
@@ -334,38 +345,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      if (animating)
-                        IgnorePointer(
-                          child: HeroMode(
-                            enabled: false,
-                            child: ArchivePlaneTransition(
-                              key: ValueKey('tab-outgoing-$_prevTab'),
-                              animation: _tabAnim,
-                              kind: ArchivePlaneKind.outgoing,
-                              direction: _tabDir,
-                              child: ColoredBox(
-                                color: c.bg,
-                                child: KeyedSubtree(
-                                  key: ValueKey('tab-page-$_prevTab'),
-                                  child: _pageForTab(_prevTab, state),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ArchivePlaneTransition(
-                        key: const ValueKey('tab-incoming'),
-                        animation: _tabAnim,
-                        kind: ArchivePlaneKind.incoming,
-                        direction: _tabDir,
-                        child: ColoredBox(
-                          color: c.bg,
-                          child: ArchiveMotionScope(
-                            animation: _tabAnim,
-                            child: incoming,
-                          ),
-                        ),
-                      ),
+                      for (final i in orderedTabs) _buildRetainedTabSlot(i, state, animating, c.bg),
                     ],
                   ),
                 ),
@@ -397,6 +377,42 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRetainedTabSlot(int i, LibraryState state, bool animating, Color bgColor) {
+    final isActive = i == _tab;
+    final isOutgoing = animating && i == _prevTab;
+    final visible = isActive || isOutgoing;
+    final kind = isOutgoing ? ArchivePlaneKind.outgoing : ArchivePlaneKind.incoming;
+    final planeAnim = (isActive || isOutgoing) ? _tabAnim : kAlwaysCompleteAnimation;
+
+    return KeyedSubtree(
+      key: ValueKey('tab-slot-$i'),
+      child: Offstage(
+        offstage: !visible,
+        child: TickerMode(
+          enabled: visible,
+          child: HeroMode(
+            enabled: isActive,
+            child: IgnorePointer(
+              ignoring: !isActive,
+              child: ArchivePlaneTransition(
+                animation: planeAnim,
+                kind: kind,
+                direction: _tabDir,
+                child: ColoredBox(
+                  color: bgColor,
+                  child: ArchiveMotionScope(
+                    animation: isActive ? _tabAnim : kAlwaysCompleteAnimation,
+                    child: _pageForTab(i, state),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -460,12 +476,13 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     final all = state.data?.series ?? const <SeriesGroup>[];
     final tabRawUnits = _unitsForTab(all, tabIndex);
     final tags = _topTags(tabRawUnits);
-    final units = (_selectedTag == null || _selectedTag!.isEmpty)
+    final selectedTag = _tagByTab[tabIndex];
+    final units = (selectedTag == null || selectedTag.isEmpty)
         ? tabRawUnits
-        : tabRawUnits.where((s) => s.items.any((i) => i.tags.contains(_selectedTag))).toList();
+        : tabRawUnits.where((s) => s.items.any((i) => i.tags.contains(selectedTag))).toList();
 
     final pageCount = units.isEmpty ? 1 : ((units.length + kPageSize - 1) ~/ kPageSize);
-    final page = _page.clamp(0, pageCount - 1);
+    final page = _pageByTab[tabIndex].clamp(0, pageCount - 1);
     final pageUnits = units.skip(page * kPageSize).take(kPageSize).toList();
 
     final scope = _headerMeta[tabIndex].type;
@@ -482,17 +499,17 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     final width = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
     final colW = (width - 32 - 12) / 2;
-    final gridMainExtent = (colW / kCoverAspect) + 16 + 58 * textScale;
+    final gridMainExtent = (colW / kCoverAspect) + 18 + 64 * textScale;
 
-    final sectionCount = _selectedTag != null
-        ? '${units.length} 系列（标签：$_selectedTag）'
+    final sectionCount = selectedTag != null
+        ? '${units.length} 系列（标签：$selectedTag）'
         : '${pageUnits.fold<int>(0, (n, s) => n + s.items.length)} / ${state.data?.total ?? 0} 册 · 第 ${page + 1} / $pageCount 架';
 
     return RefreshIndicator(
       color: c.accent,
       onRefresh: () => ref.read(libraryControllerProvider.notifier).load(force: true),
       child: CustomScrollView(
-        controller: tabIndex == _tab ? _scrollController : null,
+        controller: _scrollCtrlFor(tabIndex),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverToBoxAdapter(
@@ -517,12 +534,12 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                               children: [
                                 Text('标签筛选', style: t.cardTitle),
                                 const Spacer(),
-                                if (_selectedTag != null)
+                                if (selectedTag != null)
                                   GestureDetector(
                                     onTap: () {
                                       setState(() {
-                                        _selectedTag = null;
-                                        _page = 0;
+                                        _tagByTab[tabIndex] = null;
+                                        _pageByTab[tabIndex] = 0;
                                       });
                                       _pulseCatalog();
                                     },
@@ -540,11 +557,11 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                               children: [
                                 _TagPill(
                                   label: '全部',
-                                  selected: _selectedTag == null,
+                                  selected: selectedTag == null,
                                   onTap: () {
                                     setState(() {
-                                      _selectedTag = null;
-                                      _page = 0;
+                                      _tagByTab[tabIndex] = null;
+                                      _pageByTab[tabIndex] = 0;
                                     });
                                     _pulseCatalog();
                                   },
@@ -552,11 +569,11 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                                 for (final tag in tags)
                                   _TagPill(
                                     label: tag,
-                                    selected: _selectedTag == tag,
+                                    selected: selectedTag == tag,
                                     onTap: () {
                                       setState(() {
-                                        _selectedTag = _selectedTag == tag ? null : tag;
-                                        _page = 0;
+                                        _tagByTab[tabIndex] = selectedTag == tag ? null : tag;
+                                        _pageByTab[tabIndex] = 0;
                                       });
                                       _pulseCatalog();
                                     },
@@ -607,7 +624,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
               child: shelfBooks.isEmpty
                   ? _EmptyShelfCard(shelfSource: _shelfSource)
                   : ArchiveFileCarousel(
-                      key: ValueKey('shelf-$tabIndex-$_shelfSource-${shelfBooks.length}-${shelfBooks.first.id}'),
+                      key: ValueKey('shelf-$tabIndex-$_shelfSource'),
                       books: shelfBooks,
                       animateEntrance: true,
                       showChrome: true,
@@ -632,7 +649,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                     ),
                     const SizedBox(height: 10),
                     SizedBox(
-                      height: 122 + 44 * textScale,
+                      height: 124 + 50 * textScale,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -685,7 +702,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                               onTap: () {
                                 setState(() {
                                   _sort = idx;
-                                  _page = 0;
+                                  _pageByTab[tabIndex] = 0;
                                 });
                                 _pulseCatalog();
                               },
@@ -791,13 +808,13 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                 pageCount: pageCount,
                 onPrevious: page > 0
                     ? () {
-                        setState(() => _page = page - 1);
+                        setState(() => _pageByTab[tabIndex] = page - 1);
                         _pulseCatalog(scrollTop: true);
                       }
                     : null,
                 onNext: page < pageCount - 1
                     ? () {
-                        setState(() => _page = page + 1);
+                        setState(() => _pageByTab[tabIndex] = page + 1);
                         _pulseCatalog(scrollTop: true);
                       }
                     : null,
@@ -896,7 +913,7 @@ class _EmptyShelfCard extends StatelessWidget {
       _ => '当前书架暂无书目',
     };
     return Container(
-      height: 140,
+      constraints: const BoxConstraints(minHeight: 140),
       margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -1210,7 +1227,7 @@ class _Pager extends StatelessWidget {
     final c = context.colors;
     return Center(
       child: Container(
-        height: 38,
+        constraints: const BoxConstraints(minHeight: 38),
         decoration: BoxDecoration(
           color: c.surface,
           borderRadius: BorderRadius.circular(10),

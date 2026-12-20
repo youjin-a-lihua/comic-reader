@@ -130,6 +130,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                       icon: Icon(Icons.clear_rounded, size: 18, color: c.muted),
                                       tooltip: '清空',
                                       onPressed: () {
+                                        _debounce?.cancel();
                                         _controller.clear();
                                         setState(() {
                                           _hasText = false;
@@ -139,7 +140,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                                     ),
                             ),
                             onChanged: _onChanged,
-                            onSubmitted: (value) => setState(() => _query = value.trim()),
+                            onSubmitted: (value) {
+                              _debounce?.cancel();
+                              setState(() => _query = value.trim());
+                            },
                           ),
                         ),
                       ),

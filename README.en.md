@@ -14,7 +14,7 @@ A self-hosted reading server for comics, manga and novels. One container, readab
 
 ## Quick start
 
-Images are published to GHCR for linux/amd64 and linux/arm64, built automatically by GitHub Actions on every push:
+Images are published to GHCR for linux/amd64 and linux/arm64, built automatically by GitHub Actions on pushes to `main` and `v*` tags:
 
 ```bash
 docker run -d --name comic-reader \
@@ -34,7 +34,7 @@ mkdir comics
 docker compose up -d      # add --build to test local changes
 ```
 
-Open `http://<server-ip>:3000`. The first account to register becomes the administrator.
+Open `http://<server-ip>:3000`. The first sign-in bootstraps the administrator account (there is no public self-registration; additional users are created in the admin panel). Use an HTTPS reverse proxy outside trusted LANs; changing a password revokes all active tokens across devices (logout clears the current device session).
 
 ## Configuration
 
@@ -44,7 +44,7 @@ Open `http://<server-ip>:3000`. The first account to register becomes the admini
 | `COMICS_DIR` | `/comics` | Root of the local comics library (mounted volume) |
 | `DATA_DIR` | `/app/data` | Runtime data directory (persist with a volume) |
 | `JWT_SECRET` | empty | Leave empty to auto-generate on first start and store in `DATA_DIR/.jwt-secret`; or set a ≥32-char string |
-| `ONLINE_SOURCE` | empty (off) | Online sources to enable. Empty disables all of them. One name (`jm`), a comma-separated list (`jm,kavita`), or `all` for everything in `lib/sources/sources.json` |
+| `ONLINE_SOURCE` | empty (off) | Online sources to enable. Empty disables all of them. One name (`jm`), a comma-separated list of custom sources, or `all` for everything in `lib/sources/sources.json` |
 | `NOVEL_DIR` | empty | Absolute path to a novels directory; omit to hide the "Novels" library |
 | `DECRYPT_PASSWORD` | empty | Password for encrypted PDFs. Can also be set in the admin panel (stored in `DATA_DIR/settings.json`, takes precedence). Never sent back to the browser; masked as `***` in the audit log |
 
@@ -66,7 +66,7 @@ The image ships a `HEALTHCHECK` probing `GET /healthz` (unauthenticated, no disk
 
 ```bash
 curl -s http://127.0.0.1:3000/healthz
-# {"ok":true,"version":"1.5.0","uptime":12,"scanReady":true,"online":false}
+# {"ok":true,"version":"1.7.1","uptime":12,"scanReady":true,"online":false}
 ```
 
 ## Upgrading & backup
@@ -120,7 +120,21 @@ Requires Node.js ≥ 20 (`sharp` ships prebuilt binaries, no local compilation).
 - Any copyright or compliance responsibility from using online sources lies with the user.
 - Online features are off by default; without `ONLINE_SOURCE` the app makes no third-party requests.
 
+## License
+
+- **Server & Web frontend** (everything outside `client/`, including the Docker image): **MIT License**.
+- **Flutter Android client (`client/`)**: incorporates UI and motion primitives adapted from [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) under the **GNU General Public License v2.0 (GPL-2.0)** — see [client/LICENSE](client/LICENSE) and [client/NOTICE](client/NOTICE).
+
 ## Changelog
+
+### 1.7.1 (2026-12-20)
+
+Fixed & Hardened
+
+- **Packaging & CI**: Anchored `/data` in `.gitignore` so `client/lib/data/` is tracked; fixed `.github/workflows/docker.yml` multi-tag manifest merge (restoring `:latest`, `:1.7`, and `:sha-*` publishing with full digest verification); excluded local audit docs in `.dockerignore`.
+- **Flutter Client Core & UI**: Fixed `PdfPageAlreadyClosedException` on PDF scroll-back/retry; refactored progress tracking with a serialized `_dirty` queue, pre-pop flush, and lifecycle pause; kept home tab `Stack` mounted to stop double shelf entrance replay and ranking reset; switched default sort to ingest `mtime`; fixed CBZ retry/401, `LegacyCover` cache eviction/`coverV` invalidation, per-server PDF cache, isolate JSON parsing, large-font overflow, honest Online/EPUB states, and `allowBackup=false`.
+- **Web & Server**: Deferred off-tab grid cleanup until peer transitions settle (skipping overlap on deep scroll) to eliminate blank flashes; fixed `_wireCoverArrival` hiding failed 404 covers; cleaned up `epubState` on browser Back; added `type` filtering to `GET /api/search`; preserved existing `totalPages` when saving `totalPages: 0`.
+- **Compliance & Hygiene**: Added `client/LICENSE` (GPL-2.0) and `client/NOTICE`; replaced copyrighted textbook files in `testdata/` with lightweight synthetic PDF/EPUB samples.
 
 ### 1.7.0 (2026-12-14)
 

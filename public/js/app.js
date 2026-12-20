@@ -9,7 +9,7 @@ let lastLibVersion = '';
 // Author whose works the 作者作品 page is showing; also carried in the URL hash.
 let currentAuthorName = '';
 // Bump together with the ?v= values in index.html; shown on 我的 so a stale bundle is visible.
-const APP_BUILD = 'v7.5-20261213';
+const APP_BUILD = 'v7.6-20261220';
 const _PEER_TAB_ORDER = ['comic', 'novel', 'all', 'online', 'ranking', 'profile'];
 const _presentedCovers = new Set();
 // Visual language: 'wenku' (Wenku8 archive paper + cream glass) or 'apple' (fluid glass).
@@ -858,6 +858,9 @@ function _runPageTransition(prevEl, nextEl, direction, opts = {}) {
     nextEl.style.opacity = '';
     nextEl.style.clipPath = '';
     nextEl.style.background = '';
+    if (typeof opts.onSettled === 'function') {
+      try { opts.onSettled(); } catch (e) {}
+    }
   };
   _activePageAnimCleanup = cleanup;
   const timer = setTimeout(cleanup, dur + 40);
@@ -976,7 +979,10 @@ async function renderPage(tab, opts = {}) {
   _cancelActivePageTransition();
 
   const pageEl = document.getElementById('page-' + tab);
+  const requestedPeer = !!(opts && (opts.transition === 'peer-next' || opts.transition === 'peer-prev'));
+  const deepScrolledPeer = requestedPeer && (window.scrollY || 0) > 200;
   const willAnimate = !!(prevEl && pageEl && prevEl !== pageEl && opts && opts.transition && opts.transition !== 'none'
+    && !deepScrolledPeer
     && !matchMedia('(prefers-reduced-motion: reduce)').matches && typeof prevEl.animate === 'function');
 
   document.querySelectorAll('.page').forEach(p => {
@@ -1006,11 +1012,19 @@ async function renderPage(tab, opts = {}) {
 
   const keepAliveHit = !!(opts && opts.keepDom && _HEAVY_TABS.has(tab) && _hydratedHeavyTab === tab && !window._libraryNeedsRefresh);
 
+  let deferredClearGrids = null;
   if (!keepAliveHit) {
     _lastRenderedHeavy = _HEAVY_TABS.has(tab) ? tab : null;
     if (_HEAVY_TABS.has(tab)) {
       const gridFor = { comic: 'comicGrid', novel: 'novelGrid', all: 'allGrid' }[tab];
-      ['comicGrid', 'novelGrid', 'allGrid'].forEach(id => { if (id !== gridFor) _clearGrid(id); });
+      const clearOtherGrids = () => {
+        ['comicGrid', 'novelGrid', 'allGrid'].forEach(id => { if (id !== gridFor) _clearGrid(id); });
+      };
+      if (isPeerAnim) {
+        deferredClearGrids = clearOtherGrids;
+      } else {
+        clearOtherGrids();
+      }
     }
 
     if (tab === 'comic') { ensureCatalogHead(tab); renderTagCloud(); renderComicGridByTag(); renderRecommend(tab); }
@@ -1036,7 +1050,7 @@ async function renderPage(tab, opts = {}) {
 
   if (opts && typeof opts.restoreScrollY === 'number' && opts.restoreScrollY >= 0) {
     window.scrollTo(0, opts.restoreScrollY);
-  } else if (tab === 'detail' || tab === 'author') {
+  } else if (tab === 'detail' || tab === 'author' || deepScrolledPeer) {
     window.scrollTo(0, 0);
   }
 
@@ -1045,8 +1059,11 @@ async function renderPage(tab, opts = {}) {
       prevTop: capturedPrevTop,
       restoreScrollY: opts && opts.restoreScrollY,
       startDx: opts && opts.startDx,
-      hasCoverFlight: opts && opts.hasCoverFlight
+      hasCoverFlight: opts && opts.hasCoverFlight,
+      onSettled: deferredClearGrids
     });
+  } else if (deferredClearGrids) {
+    deferredClearGrids();
   }
 }
 
@@ -4646,19 +4663,32 @@ function attachHorizontalScrollPhysics(scroller) {
 
 let _closeReaderToken = 0;
 
+function _rememberCover(src) {
+  if (!src) return;
+  if (_presentedCovers.has(src)) return;
+  if (_presentedCovers.size >= 400) {
+    const first = _presentedCovers.values().next().value;
+    if (first !== undefined) _presentedCovers.delete(first);
+  }
+  _presentedCovers.add(src);
+}
+
 function _wireCoverArrival(root) {
   if (!root || (matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
   const imgs = root.querySelectorAll('.manga-cover-wrap img, .rec-cover img');
   imgs.forEach(img => {
     const src = img.currentSrc || img.getAttribute('src') || '';
     if (!src) return;
-    if ((img.complete && img.naturalWidth > 0) || _presentedCovers.has(src)) {
-      _presentedCovers.add(src);
+    if (img.complete || _presentedCovers.has(src)) {
+      _rememberCover(src);
+      img.classList.remove('cover-arriving');
       return;
     }
+    if (img.dataset.coverWired === '1') return;
+    img.dataset.coverWired = '1';
     img.classList.add('cover-arriving');
     const done = () => {
-      _presentedCovers.add(src);
+      _rememberCover(src);
       img.classList.remove('cover-arriving');
       img.classList.add('cover-arrived');
       setTimeout(() => img.classList.remove('cover-arrived'), 260);
@@ -4712,6 +4742,10 @@ window.closeReader = closeReaderFast;
 // Bump the token when a new book opens, or the deferred teardown hides the new reader.
 window.__cancelReaderTeardown = function () { _closeReaderToken++; };
 window.addEventListener('popstate', (e) => {
+  if (typeof epubState !== 'undefined' && epubState && typeof closeEpubReader === 'function') {
+    closeEpubReader();
+    return;
+  }
   const readerEl = document.getElementById('reader');
   const isReaderActive = readerEl && readerEl.style.display !== 'none' && !readerEl.classList.contains('exiting');
 

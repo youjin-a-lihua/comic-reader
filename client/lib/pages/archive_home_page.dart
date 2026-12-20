@@ -178,10 +178,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     } else if (_sort == 2) {
       units.sort((a, b) => a.first.displayTitle.compareTo(b.first.displayTitle));
     } else {
-      units.sort(
-        (a, b) => (b.progress?.updatedAt ?? b.first.mtime)
-            .compareTo(a.progress?.updatedAt ?? a.first.mtime),
-      );
+      units.sort((a, b) => b.first.mtime.compareTo(a.first.mtime));
     }
     return units;
   }
@@ -334,42 +331,43 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                   ),
                 ),
                 Expanded(
-                  child: !animating
-                      ? incoming
-                      : Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            IgnorePointer(
-                              child: HeroMode(
-                                enabled: false,
-                                child: ArchivePlaneTransition(
-                                  animation: _tabAnim,
-                                  kind: ArchivePlaneKind.outgoing,
-                                  direction: _tabDir,
-                                  child: ColoredBox(
-                                    color: c.bg,
-                                    child: KeyedSubtree(
-                                      key: ValueKey('tab-page-$_prevTab'),
-                                      child: _pageForTab(_prevTab, state),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            ArchivePlaneTransition(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (animating)
+                        IgnorePointer(
+                          child: HeroMode(
+                            enabled: false,
+                            child: ArchivePlaneTransition(
+                              key: ValueKey('tab-outgoing-$_prevTab'),
                               animation: _tabAnim,
-                              kind: ArchivePlaneKind.incoming,
+                              kind: ArchivePlaneKind.outgoing,
                               direction: _tabDir,
                               child: ColoredBox(
                                 color: c.bg,
-                                child: ArchiveMotionScope(
-                                  animation: _tabAnim,
-                                  child: incoming,
+                                child: KeyedSubtree(
+                                  key: ValueKey('tab-page-$_prevTab'),
+                                  child: _pageForTab(_prevTab, state),
                                 ),
                               ),
                             ),
-                          ],
+                          ),
                         ),
+                      ArchivePlaneTransition(
+                        key: const ValueKey('tab-incoming'),
+                        animation: _tabAnim,
+                        kind: ArchivePlaneKind.incoming,
+                        direction: _tabDir,
+                        child: ColoredBox(
+                          color: c.bg,
+                          child: ArchiveMotionScope(
+                            animation: _tabAnim,
+                            child: incoming,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -480,6 +478,11 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
     final continueUnits = tabRawUnits.where((s) => s.progress != null).toList()
       ..sort((a, b) => (b.progress?.updatedAt ?? '').compareTo(a.progress?.updatedAt ?? ''));
     final continuePreview = continueUnits.take(12).toList();
+
+    final width = MediaQuery.sizeOf(context).width;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final colW = (width - 32 - 12) / 2;
+    final gridMainExtent = (colW / kCoverAspect) + 16 + 58 * textScale;
 
     final sectionCount = _selectedTag != null
         ? '${units.length} 系列（标签：$_selectedTag）'
@@ -629,7 +632,7 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
                     ),
                     const SizedBox(height: 10),
                     SizedBox(
-                      height: 162,
+                      height: 122 + 44 * textScale,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -754,11 +757,11 @@ class _ArchiveHomePageState extends ConsumerState<ArchiveHomePage>
               sliver: SliverPadding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                 sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
                     mainAxisSpacing: 18,
                     crossAxisSpacing: 12,
-                    childAspectRatio: 0.55,
+                    mainAxisExtent: gridMainExtent,
                   ),
                   delegate: SliverChildBuilderDelegate(
                     (context, i) {

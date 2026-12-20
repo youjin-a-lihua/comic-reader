@@ -22,7 +22,8 @@ class CbzReaderPage extends ConsumerStatefulWidget {
   ConsumerState<CbzReaderPage> createState() => _CbzReaderPageState();
 }
 
-class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
+class _CbzReaderPageState extends ConsumerState<CbzReaderPage>
+    with WidgetsBindingObserver {
   late final PageController _pageController;
   late final ReadingProgressTracker _tracker;
 
@@ -30,10 +31,13 @@ class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
   late int _total;
   bool _resolvingTotal = false;
   String? _resolveError;
+  final Map<int, int> _retryNonce = {};
+  bool _popping = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final progress = widget.item.progress;
     _total = widget.item.pageCount > 0
         ? widget.item.pageCount
@@ -61,7 +65,13 @@ class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _tracker.setPaused(state != AppLifecycleState.resumed);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tracker.dispose();
     _pageController.dispose();
     super.dispose();
@@ -126,7 +136,18 @@ class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
     final api = ref.watch(comicApiProvider);
     final hasPages = _total > 0;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _popping) return;
+        _popping = true;
+        try {
+          await _tracker.flushNow();
+        } finally {
+          if (context.mounted) Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black.withValues(alpha: 0.6),
@@ -209,6 +230,7 @@ class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
                     minScale: 1,
                     child: Center(
                       child: CachedNetworkImage(
+                        key: ValueKey('cbz-${widget.item.id}-$page-${_retryNonce[page] ?? 0}'),
                         imageUrl: api.pageUrl(widget.item.id, page),
                         httpHeaders: api.authHeaders(),
                         cacheKey: api.pageUrl(widget.item.id, page),
@@ -221,13 +243,21 @@ class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white54),
                           ),
                         ),
-                        errorWidget: (context, url, error) => _PageError(
-                          page: page,
-                          onRetry: () {
-                            unawaited(DefaultCacheManager().removeFile(url));
-                            setState(() {});
-                          },
-                        ),
+                        errorWidget: (context, url, error) {
+                          if (error.toString().contains('401')) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted) api.onUnauthorized?.call();
+                            });
+                          }
+                          return _PageError(
+                            page: page,
+                            onRetry: () async {
+                              await DefaultCacheManager().removeFile(url);
+                              if (!mounted) return;
+                              setState(() => _retryNonce[page] = (_retryNonce[page] ?? 0) + 1);
+                            },
+                          );
+                        },
                       ),
                     ),
                   );
@@ -236,63 +266,69 @@ class _CbzReaderPageState extends ConsumerState<CbzReaderPage> {
       ),
       bottomNavigationBar: !hasPages
           ? null
-          : SizedBox(
-              // 必须给底栏固定高度：Row 里的 Slider 在“高度松约束”下会一直撑到
-              // 屏幕底部，把整个正文盖住（企划书里没提这个坑）。
-              height: 56,
-              child: Container(
+          : Container(
               color: Colors.black.withValues(alpha: 0.75),
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: _page > 1
-                        ? () => _pageController.animateToPage(
-                            _page - 2,
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOut,
-                          )
-                        : null,
-                    icon: const Icon(Icons.chevron_left),
-                    color: Colors.white,
-                    tooltip: '上一页',
+              child: SafeArea(
+                top: false,
+                child: SizedBox(
+                  // 必须给底栏固定高度：Row 里的 Slider 在“高度松约束”下会一直撑到
+                  // 屏幕底部，把整个正文盖住（企划书里没提这个坑）。
+                  height: 56,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: _page > 1
+                              ? () => _pageController.animateToPage(
+                                  _page - 2,
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOut,
+                                )
+                              : null,
+                          icon: const Icon(Icons.chevron_left),
+                          color: Colors.white,
+                          tooltip: '上一页',
+                        ),
+                        Expanded(
+                          child: _total <= 1
+                              ? const SizedBox.shrink()
+                              : Slider(
+                                  value: _page.clamp(1, _total).toDouble(),
+                                  min: 1,
+                                  max: _total.toDouble(),
+                                  divisions: _total > 1 ? _total - 1 : null,
+                                  label: '第 $_page 页',
+                                  onChanged: (value) {
+                                    final target = value.round();
+                                    if (target == _page) return;
+                                    _pageController.animateToPage(
+                                      target - 1,
+                                      duration: const Duration(milliseconds: 220),
+                                      curve: Curves.easeOut,
+                                    );
+                                  },
+                                ),
+                        ),
+                        IconButton(
+                          onPressed: _page < _total
+                              ? () => _pageController.animateToPage(
+                                  _page,
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOut,
+                                )
+                              : null,
+                          icon: const Icon(Icons.chevron_right),
+                          color: Colors.white,
+                          tooltip: '下一页',
+                        ),
+                      ],
+                    ),
                   ),
-                  Expanded(
-                    child: _total <= 1
-                        ? const SizedBox.shrink()
-                        : Slider(
-                            value: _page.clamp(1, _total).toDouble(),
-                            min: 1,
-                            max: _total.toDouble(),
-                            divisions: _total > 1 ? _total - 1 : null,
-                            label: '第 $_page 页',
-                            onChanged: (value) {
-                              final target = value.round();
-                              if (target == _page) return;
-                              _pageController.animateToPage(
-                                target - 1,
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeOut,
-                              );
-                            },
-                          ),
-                  ),
-                  IconButton(
-                    onPressed: _page < _total
-                        ? () => _pageController.animateToPage(
-                            _page,
-                            duration: const Duration(milliseconds: 220),
-                            curve: Curves.easeOut,
-                          )
-                        : null,
-                    icon: const Icon(Icons.chevron_right),
-                    color: Colors.white,
-                    tooltip: '下一页',
-                  ),
-                ],
-              ),
+                ),
               ),
             ),
+    ),
     );
   }
 }

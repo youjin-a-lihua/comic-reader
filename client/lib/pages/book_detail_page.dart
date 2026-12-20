@@ -147,6 +147,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
 
     final libraryState = ref.watch(libraryControllerProvider);
     final series = _resolveLiveSeries(libraryState);
+    final isBookmarked = _bookmarkBusy ? _bookmarked : series.items.any((i) => i.bookmarked);
     final first = series.first;
     final resumeItem = _preferredItem(series);
     final resumeProgress = resumeItem.progress;
@@ -156,9 +157,12 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
         ? '尚未开始阅读'
         : '第 ${latestProgress.page}${latestProgress.totalPages > 0 ? '/${latestProgress.totalPages}' : ''} 页';
 
-    final ctaLabel = resumeProgress == null
-        ? '开始阅读'
-        : '继续阅读 · 第 ${resumeProgress.page}${resumeProgress.totalPages > 0 ? '/${resumeProgress.totalPages}' : ''} 页';
+    final epubOnly = resumeItem.isEpub;
+    final ctaLabel = epubOnly
+        ? '请使用网页端阅读 EPUB'
+        : (resumeProgress == null
+            ? '开始阅读'
+            : '继续阅读 · 第 ${resumeProgress.page}${resumeProgress.totalPages > 0 ? '/${resumeProgress.totalPages}' : ''} 页');
 
     return Scaffold(
       backgroundColor: c.bg,
@@ -189,11 +193,11 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                           IconButton(
                             onPressed: _bookmarkBusy ? null : () => _toggleBookmark(series),
                             icon: Icon(
-                              _bookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                              isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
                               size: 21,
                             ),
-                            color: _bookmarked ? c.accent : c.muted,
-                            tooltip: _bookmarked ? '取消收藏' : '收藏',
+                            color: isBookmarked ? c.accent : c.muted,
+                            tooltip: isBookmarked ? '取消收藏' : '收藏',
                           ),
                           IconButton(
                             onPressed: _likeBusy ? null : () => _toggleLike(series),
@@ -322,50 +326,76 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage> {
                       end: 0.72,
                       axis: ArchiveRevealAxis.vertical,
                       travel: const Offset(0, 10),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 48,
-                              child: FilledButton.icon(
-                                onPressed: () => _openItem(resumeItem),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: c.accent,
-                                  foregroundColor: c.onAccent,
-                                  shape: const StadiumBorder(),
-                                  elevation: 0,
-                                ),
-                                icon: const Icon(Icons.menu_book_rounded, size: 18),
-                                label: Text(
-                                  ctaLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: c.onAccent,
-                                  ),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                          final compact = constraints.maxWidth < 340 || textScale > 1.2;
+                          final primaryBtn = SizedBox(
+                            height: 48,
+                            child: FilledButton.icon(
+                              onPressed: epubOnly ? null : () => _openItem(resumeItem),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: epubOnly ? c.surface2 : c.accent,
+                                foregroundColor: epubOnly ? c.muted : c.onAccent,
+                                disabledBackgroundColor: c.surface2,
+                                disabledForegroundColor: c.muted,
+                                shape: const StadiumBorder(),
+                                elevation: 0,
+                              ),
+                              icon: Icon(
+                                epubOnly ? Icons.language_rounded : Icons.menu_book_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                ctaLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: epubOnly ? c.muted : c.onAccent,
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          _ActionPill(
-                            icon: _bookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
-                            label: _bookmarked ? '已收藏' : '收藏',
-                            active: _bookmarked,
+                          );
+                          final bookmarkPill = _ActionPill(
+                            icon: isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                            label: isBookmarked ? '已收藏' : '收藏',
+                            active: isBookmarked,
                             activeColor: c.accent,
                             onTap: _bookmarkBusy ? null : () => _toggleBookmark(series),
-                          ),
-                          const SizedBox(width: 8),
-                          _ActionPill(
+                          );
+                          final likePill = _ActionPill(
                             icon: _liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                             label: _totalLikes > 0 ? '$_totalLikes' : '喜欢',
                             active: _liked,
                             activeColor: c.danger,
                             onTap: _likeBusy ? null : () => _toggleLike(series),
-                          ),
-                        ],
+                          );
+                          if (compact) {
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                primaryBtn,
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [bookmarkPill, likePill],
+                                ),
+                              ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: primaryBtn),
+                              const SizedBox(width: 10),
+                              bookmarkPill,
+                              const SizedBox(width: 8),
+                              likePill,
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -519,7 +549,7 @@ class _VolumeCard extends StatelessWidget {
     final finished = progress != null && progress.totalPages > 0 && progress.ratio >= 0.98;
     final subtitle = <String>[
       item.ext.toUpperCase(),
-      if (item.pageCount > 0) '${item.pageCount} 页' else '页数待读取',
+      if (item.pageCount > 0) '${item.pageCount} 页' else if (!item.isPdf) '页数待读取',
       if (progress != null)
         '读到 ${progress.page}${progress.totalPages > 0 ? '/${progress.totalPages}' : ''}',
     ].join(' · ');

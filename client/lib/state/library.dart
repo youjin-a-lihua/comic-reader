@@ -117,7 +117,11 @@ class LibraryController extends StateNotifier<LibraryState> {
       if (summary.isEmpty || !mounted) return;
       final series = data.series.map((s) {
         final items = s.items
-            .map((i) => summary.containsKey(i.id) ? i.copyWith(progress: summary[i.id]) : i)
+            .map(
+              (i) => summary.containsKey(i.id)
+                  ? i.copyWith(progress: summary[i.id], bookmarked: summary[i.id]!.bookmarked)
+                  : i,
+            )
             .toList();
         return SeriesGroup(name: s.name, count: s.count, items: items);
       }).toList();

@@ -28,6 +28,11 @@ class ReadingProgressTracker {
   DateTime _lastFlushAt = DateTime.now();
   Timer? _debounce;
   bool _inFlight = false;
+  bool _dirty = false;
+  bool _hasUserUpdate = false;
+  bool _paused = false;
+  int _accumulatedSeconds = 0;
+  Future<void>? _activeFlush;
   bool _disposed = false;
 
   /// 最近一次上报的错误（页面上可以装作没看见，但调试时有用）。
@@ -38,21 +43,47 @@ class ReadingProgressTracker {
 
   int get page => _page;
   int get totalPages => _totalPages;
+  bool get isInFlight => _inFlight;
 
-  /// 打开阅读器先记一笔，保证“继续阅读”立刻有位置。
-  void start() => _schedule();
+  /// 重置计时起点（不主动回写本地旧页码，避免打开时覆盖别端最新进度）。
+  void start() {
+    _lastFlushAt = DateTime.now();
+    _accumulatedSeconds = 0;
+    _paused = false;
+  }
+
+  /// 切到后台时暂停累计阅读秒数，切回前台时恢复。
+  void setPaused(bool paused) {
+    if (_disposed || _paused == paused) return;
+    final now = DateTime.now();
+    if (paused) {
+      final delta = now.difference(_lastFlushAt).inSeconds;
+      if (delta > 0) {
+        _accumulatedSeconds = (_accumulatedSeconds + delta).clamp(0, 3600);
+      }
+      _paused = true;
+    } else {
+      _paused = false;
+      _lastFlushAt = now;
+    }
+  }
 
   void updatePage(int page, {int? totalPages}) {
-    if (page <= 0) return;
+    if (_disposed || page <= 0) return;
     _page = page;
     if (totalPages != null && totalPages > 0) _totalPages = totalPages;
+    _hasUserUpdate = true;
+    _dirty = true;
     _schedule();
   }
 
   void updateTotalPages(int total) {
-    if (total <= 0 || total == _totalPages) return;
+    if (_disposed || total <= 0 || total == _totalPages) return;
     _totalPages = total;
-    _schedule();
+    if (_hasUserUpdate) {
+      _dirty = true;
+      _schedule();
+    }
   }
 
   void _schedule() {
@@ -61,38 +92,85 @@ class ReadingProgressTracker {
     _debounce = Timer(const Duration(milliseconds: 900), () => unawaited(flush()));
   }
 
-  Future<void> flush() async {
-    if (_disposed || _inFlight || _page <= 0) return;
-    final now = DateTime.now();
-    var seconds = now.difference(_lastFlushAt).inSeconds;
-    if (seconds < 0) seconds = 0;
-    if (seconds > 3600) seconds = 3600;
+  Future<void> flush() {
+    if (_disposed || _page <= 0) return Future.value();
+    final active = _activeFlush;
+    if (active != null) {
+      return active;
+    }
+    final future = _runFlushLoop();
+    _activeFlush = future;
+    return future.whenComplete(() {
+      if (identical(_activeFlush, future)) {
+        _activeFlush = null;
+      }
+    });
+  }
+
+  Future<void> _runFlushLoop() async {
     _inFlight = true;
     try {
-      await api.saveProgress(
-        comicId,
-        page: _page,
-        totalPages: _totalPages,
-        seconds: seconds,
-      );
-      _lastFlushAt = now;
-      lastError = null;
-      flushedCount++;
-    } on ApiFailure catch (e) {
-      // 断网时静默失败，下次翻页会再试。
-      lastError = e.message;
-    } catch (e) {
-      lastError = e.toString();
+      while (!_disposed && _page > 0) {
+        _dirty = false;
+        final now = DateTime.now();
+        final activeDelta = _paused ? 0 : now.difference(_lastFlushAt).inSeconds;
+        final seconds = (_accumulatedSeconds + (activeDelta > 0 ? activeDelta : 0)).clamp(0, 3600);
+        final pageToSend = _page;
+        final totalToSend = _totalPages;
+        try {
+          await api.saveProgress(
+            comicId,
+            page: pageToSend,
+            totalPages: totalToSend,
+            seconds: seconds,
+          );
+          _accumulatedSeconds = 0;
+          _lastFlushAt = now;
+          lastError = null;
+          flushedCount++;
+        } on ApiFailure catch (e) {
+          // 断网时静默失败，下次翻页或退出时会再试。
+          lastError = e.message;
+          if (!_dirty) break;
+        } catch (e) {
+          lastError = e.toString();
+          if (!_dirty) break;
+        }
+        if (!_dirty) break;
+      }
     } finally {
       _inFlight = false;
     }
   }
 
-  void dispose() {
+  /// 退出前立即同步：取消防抖、等待在途请求完成，并确保最新翻页落库后再返回。
+  Future<void> flushNow() async {
+    if (_disposed) return;
+    final hadPendingDebounce = _debounce?.isActive ?? false;
     _debounce?.cancel();
-    // 退出前补最后一笔，不等结果。
-    final pending = flush();
+    _debounce = null;
+    if (hadPendingDebounce) {
+      _dirty = true;
+    }
+    final active = _activeFlush;
+    if (active != null) {
+      await active;
+    }
+    if (_dirty && !_disposed && _page > 0) {
+      await flush();
+    }
+  }
+
+  void dispose() {
+    final hadPendingDebounce = _debounce?.isActive ?? false;
+    _debounce?.cancel();
+    _debounce = null;
+    if (hadPendingDebounce) {
+      _dirty = true;
+    }
+    if (_dirty && !_disposed && _page > 0 && _activeFlush == null) {
+      unawaited(flush());
+    }
     _disposed = true;
-    unawaited(pending);
   }
 }

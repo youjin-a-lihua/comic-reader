@@ -19,3 +19,8 @@ backup_*
 
 # Flutter Android client (not part of Node.js server image)
 client
+
+# 审计报告与文档（不打入服务端运行时镜像）
+AUDIT-*
+*.md
+docs

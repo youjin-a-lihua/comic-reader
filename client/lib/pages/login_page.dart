@@ -4,8 +4,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../adapter/auth_cover.dart';
 import '../core/config.dart';
 import '../data/api_failure.dart';
+import '../data/pdf_cache.dart';
 import '../design/wk_scope.dart';
 import '../design/wk_tokens.dart';
 import '../state/session.dart';
@@ -44,6 +46,26 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     super.dispose();
   }
 
+  static bool _isNonPrivateHttpUrl(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.toLowerCase().startsWith('http://')) return false;
+    final uri = Uri.tryParse(trimmed);
+    final host = uri?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return false;
+    if (host == 'localhost' || host.startsWith('127.') || host == '::1') {
+      return false;
+    }
+    if (host.startsWith('10.') || host.startsWith('192.168.')) {
+      return false;
+    }
+    final m = RegExp(r'^172\.(\d+)\.').firstMatch(host);
+    if (m != null) {
+      final second = int.tryParse(m.group(1)!) ?? 0;
+      if (second >= 16 && second <= 31) return false;
+    }
+    return true;
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     final server = _server.text.trim();
@@ -51,7 +73,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final password = _password.text;
 
     if (username.isEmpty || password.isEmpty) {
-      setState(() => _error = '请输入 NAS 用户名和密码');
+      setState(() => _error = '请输入用户名和密码');
       return;
     }
 
@@ -61,8 +83,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     });
 
     try {
+      final prevServer = ref.read(serverUrlProvider);
       if (server.isNotEmpty) {
         await ref.read(serverUrlProvider.notifier).update(server);
+      }
+      final nextServer = ref.read(serverUrlProvider);
+      if (nextServer != prevServer) {
+        resetCoverUrls();
+        await PdfCache.clearAll();
       }
       await ref.read(sessionProvider.notifier).login(username, password);
       if (_remember) {
@@ -171,7 +199,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '使用飞牛 NAS 账号一键登录',
+                        '使用漫画阅读器账号登录',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 13.5, color: c.muted),
                       ),
@@ -180,13 +208,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       const SizedBox(height: 18),
                       _WkField(
                         controller: _username,
-                        hint: 'NAS 用户名',
+                        hint: '用户名',
                         textInputAction: TextInputAction.next,
                       ),
                       const SizedBox(height: 12),
                       _WkField(
                         controller: _password,
-                        hint: 'NAS 密码',
+                        hint: '密码',
                         obscure: _obscure,
                         onToggleObscure: () => setState(() => _obscure = !_obscure),
                         onSubmitted: (_) => _submit(),
@@ -206,7 +234,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text('记住登录', style: TextStyle(fontSize: 13, color: c.muted)),
+                          Text('记住用户名', style: TextStyle(fontSize: 13, color: c.muted)),
                           const Spacer(),
                           TextButton(
                             onPressed: () => setState(() => _showServer = !_showServer),
@@ -228,7 +256,32 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           controller: _server,
                           hint: kDefaultServerUrl,
                           keyboardType: TextInputType.url,
+                          onChanged: (_) => setState(() {}),
                         ),
+                        if (_isNonPrivateHttpUrl(_server.text)) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: c.warn.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: c.warn.withValues(alpha: 0.35)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.info_outline_rounded, size: 15, color: c.warn),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '提示：公网环境建议使用 HTTPS 连接，明文 HTTP 仅建议在可信局域网内使用。',
+                                    style: TextStyle(fontSize: 11.5, height: 1.35, color: c.warn),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ],
                       if (_error != null) ...[
                         const SizedBox(height: 14),
@@ -271,7 +324,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        '漫画阅读器 · 飞牛 fnOS',
+                        'Comic Reader · Archive Edition',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 11.5, letterSpacing: 0.6, color: c.code),
                       ),
@@ -295,7 +348,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   void _showNasHint() {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('第一次登录用网页端注册过的 NAS 账号即可')));
+      ..showSnackBar(const SnackBar(content: Text('第一次登录使用网页端注册过的服务端账号即可')));
   }
 }
 
@@ -341,7 +394,7 @@ class _NasPill extends StatelessWidget {
           children: [
             Icon(Icons.key_outlined, size: 15, color: c.muted),
             const SizedBox(width: 6),
-            Text('NAS 账号登录', style: TextStyle(fontSize: 13, color: c.muted)),
+            Text('服务端账号登录', style: TextStyle(fontSize: 13, color: c.muted)),
           ],
         ),
       ),
@@ -356,6 +409,7 @@ class _WkField extends StatelessWidget {
     this.obscure = false,
     this.onToggleObscure,
     this.onSubmitted,
+    this.onChanged,
     this.keyboardType,
     this.textInputAction,
   });
@@ -365,6 +419,7 @@ class _WkField extends StatelessWidget {
   final bool obscure;
   final VoidCallback? onToggleObscure;
   final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
 
@@ -379,6 +434,7 @@ class _WkField extends StatelessWidget {
         keyboardType: keyboardType,
         textInputAction: textInputAction,
         onSubmitted: onSubmitted,
+        onChanged: onChanged,
         style: TextStyle(fontSize: 14, color: c.ink),
         decoration: InputDecoration(
           hintText: hint,

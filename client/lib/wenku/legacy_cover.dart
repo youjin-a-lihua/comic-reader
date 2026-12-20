@@ -1,7 +1,5 @@
 import 'dart:async';
-
 import 'dart:typed_data';
-import 'online_component.dart';
 
 /// Bounded cover cache. Source previews use local seeds only.
 abstract final class LegacyCover {
@@ -14,8 +12,11 @@ abstract final class LegacyCover {
   static Uint8List? peek(int aid, {String? url}) => _cache.peek(aid);
   static Future<Uint8List> bytes(int aid, {String? url}) => _cache.load(aid);
 
-  /// 失焦时清掉失败缓存，换账号或换服务器后能重新取。
-  static void reset() => _cache.clearFailures();
+  /// 清空内存与失败缓存，换账号、换服务器或手动清理后可重新拉取。
+  static void reset() => _cache.clearAll();
+
+  /// 驱逐单本缓存（如 coverV 变更时失效旧封面）。
+  static void evict(int aid) => _cache.evict(aid);
 
   /// Explicit local fixtures never query a remote cover endpoint.
   static void seedLocalBytes(int aid, Uint8List bytes) =>
@@ -45,6 +46,20 @@ class LegacyCoverCache {
   int get cachedFailures => _failures.length;
 
   void clearFailures() => _failures.clear();
+
+  void clearAll() {
+    _entries.clear();
+    _failures.clear();
+    _pending.clear();
+    _encodedBytes = 0;
+  }
+
+  void evict(int aid) {
+    final previous = _entries.remove(aid);
+    if (previous != null) _encodedBytes -= previous.bytes.length;
+    _failures.remove(aid);
+    _pending.remove(aid);
+  }
 
   _CoverEntry? _touch(int aid) {
     final entry = _entries.remove(aid);

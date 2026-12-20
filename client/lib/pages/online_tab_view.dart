@@ -24,9 +24,9 @@ class OnlineTabView extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 108),
       children: [
         const ArchiveSection(
-          title: '在线档案源',
+          title: '本地书库同步',
           code: 'WK-ONLINE',
-          subtitle: '已接入私有漫画与轻小说档案库服务器',
+          subtitle: '实时同步服务端已入库的馆藏与阅读进度',
         ),
         const SizedBox(height: 16),
         Container(
@@ -130,10 +130,10 @@ class OnlineTabView extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('在线源与 WebDAV 托管', style: t.cardTitle),
+                    Text('在线图源与网页端功能', style: t.cardTitle),
                     const SizedBox(height: 4),
                     Text(
-                      '外部图源与本地目录挂载由 NAS 服务端统一扫描索引，移动端实时读取同一份馆藏与阅读进度。',
+                      '在线图源与下载任务请在网页端使用；客户端实时同步服务端已入库的馆藏与阅读进度。',
                       style: t.meta,
                     ),
                   ],

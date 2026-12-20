@@ -35,6 +35,7 @@ ENV PORT=3000 \
 LABEL org.opencontainers.image.title="comic-reader" \
       org.opencontainers.image.description="Self-hosted comic/manga/novel reader (PDF/CBZ/CBR/EPUB) with pluggable online sources" \
       org.opencontainers.image.version="${VERSION}" \
+      # Server image only (excludes GPL-2.0 client/ via .dockerignore)
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.source="https://github.com/youjin-a-lihua/comic-reader"
 

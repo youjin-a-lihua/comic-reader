@@ -14,7 +14,7 @@
 
 ## 快速开始
 
-镜像发布在 GHCR，支持 linux/amd64 与 linux/arm64，由 GitHub Actions 随每次推送自动构建：
+镜像发布在 GHCR，支持 linux/amd64 与 linux/arm64，由 GitHub Actions 在推送 `main` 分支与 `v*` 标签时自动构建：
 
 ```bash
 docker run -d --name comic-reader \
@@ -34,7 +34,7 @@ mkdir comics
 docker compose up -d      # 改过源码后想立即生效，加 --build
 ```
 
-打开 `http://<服务器IP>:3000`，第一个注册的账号是管理员。
+打开 `http://<服务器IP>:3000`，首次登录会自动创建管理员账号（无公开自助注册接口；后续用户由管理员在后台添加）。局域网外访问建议配合 HTTPS 反向代理，并在改密后自动吊销全端旧 Token（普通退出登录仅清理当前设备会话）。
 
 ## 配置
 
@@ -44,7 +44,7 @@ docker compose up -d      # 改过源码后想立即生效，加 --build
 | `COMICS_DIR` | `/comics` | 本地漫画根目录（挂载卷） |
 | `DATA_DIR` | `/app/data` | 运行时数据目录（挂卷持久化） |
 | `JWT_SECRET` | 空 | 留空则首次启动自动生成并写入 `DATA_DIR/.jwt-secret`；也可填 ≥32 字符固定串 |
-| `ONLINE_SOURCE` | 空（默认关闭） | 启用的在线源；留空则不启用任何在线源。可设为单个（`jm`）、逗号分隔的多个（`jm,kavita`），或 `all` 启用清单里全部（见 `lib/sources/sources.json`） |
+| `ONLINE_SOURCE` | 空（默认关闭） | 启用的在线源；留空则不启用任何在线源。可设为单个（`jm`）、逗号分隔的多个自定义源，或 `all` 启用清单里全部（见 `lib/sources/sources.json`） |
 | `NOVEL_DIR` | 空 | 小说目录绝对路径；不设则不显示「小说」库 |
 | `DECRYPT_PASSWORD` | 空 | 加密 PDF 的打开密码。也可在管理后台填写（存进 `DATA_DIR/settings.json`，优先于本变量）。两处都为空则不解密。口令不会回传前端，审计日志中脱敏为 `***` |
 
@@ -66,7 +66,7 @@ sudo chmod -R a+rX /path/to/comics    # 漫画目录
 
 ```bash
 curl -s http://127.0.0.1:3000/healthz
-# {"ok":true,"version":"1.5.0","uptime":12,"scanReady":true,"online":false}
+# {"ok":true,"version":"1.7.1","uptime":12,"scanReady":true,"online":false}
 ```
 
 ## 升级与备份
@@ -120,7 +120,21 @@ npm start            # 或 npm run dev（热重载）；默认 http://localhost:
 - 使用在线源产生的任何版权、合规责任由使用者自行承担。
 - 在线功能默认关闭，不设置 `ONLINE_SOURCE` 即为纯本地使用。
 
+## 开源许可
+
+- **服务端与 Web 前端**（除 `client/` 外的所有文件及 Docker 镜像）：**MIT License**。
+- **Flutter Android 客户端（`client/`）**：复用并改造自 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter) 的 UI 与动效层，遵循 **GNU General Public License v2.0（GPL-2.0）**，详见 [client/LICENSE](client/LICENSE) 与 [client/NOTICE](client/NOTICE)。
+
 ## 更新记录
+
+### 1.7.1（2026-12-20）
+
+修复与加固
+
+- **发布与 CI 修复**：修正 `.gitignore` 未锚定 `data` 规则导致 `client/lib/data/` 漏提交的问题；修复 `.github/workflows/docker.yml` 多 tag manifest 合并仅推送首个标签的缺陷，补齐全部标签（含 `latest`）digest 一致性校验；`.dockerignore` 排除本地审计文档
+- **Flutter 客户端核心修复**：修复 PDF 阅读器回翻/重试因复用已关闭页导致的 `PdfPageAlreadyClosedException`；重构进度追踪为 `_dirty` 串行队列并支持退出前同步落库与后台暂停计时；修复首页切页结束重挂载整页导致书架二次入场及排行模式重置；默认「按最新」改为按入库时间排序避免返回漂移；补齐 CBZ 重试与 401 登出、封面 `coverV` 缓存失效、PDF 按服务端隔离缓存与 isolate 解析、大字号防溢出、EPUB/在线页如实提示与 `allowBackup=false`
+- **Web 与服务端修复**：延迟重型页网格清理至 400ms 斜切转场结束（深滚动切 Tab 自动降级直切），消除切页旧页露白；修复 404 封面在 `_wireCoverArrival` 中永久隐身与监听叠加；修复 EPUB 阅读中浏览器后退残留 `epubState`；`/api/search` 补齐 `type` 筛选；保存进度时 `totalPages: 0` 不再覆盖已有总页数
+- **合规与卫生**：补齐 `client/LICENSE`（GPL-2.0）与 `client/NOTICE`；替换 `testdata/` 版权教材为轻量自制合成 PDF/EPUB 样本
 
 ### 1.7.0（2026-12-14）
 

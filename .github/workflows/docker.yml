@@ -117,10 +117,48 @@ jobs:
 
       - name: Create manifest list and push
         working-directory: ${{ runner.temp }}/digests
+        env:
+          META_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          docker buildx imagetools create \
-            $(printf -- '-t %s\n' ${{ steps.meta.outputs.tags }} | xargs) \
-            $(printf "${{ env.IMAGE }}@sha256:%s " *)
+          set -euo pipefail
+          mapfile -t TAG_LIST < <(printf '%s
+' "$META_TAGS" | sed '/^[[:space:]]*$/d')
+          if [ "${#TAG_LIST[@]}" -eq 0 ]; then
+            echo "ERROR: no tags produced by metadata-action" >&2
+            exit 1
+          fi
+          TAG_ARGS=()
+          for t in "${TAG_LIST[@]}"; do
+            TAG_ARGS+=(-t "$t")
+          done
+          DIGEST_ARGS=()
+          for f in *; do
+            DIGEST_ARGS+=("${{ env.IMAGE }}@sha256:${f}")
+          done
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${DIGEST_ARGS[@]}"
 
       - name: Verify manifest
-        run: docker buildx imagetools inspect "${{ env.IMAGE }}:${{ steps.meta.outputs.version }}"
+        env:
+          META_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          mapfile -t TAG_LIST < <(printf '%s
+' "$META_TAGS" | sed '/^[[:space:]]*$/d')
+          EXPECTED_DIGEST=""
+          for t in "${TAG_LIST[@]}"; do
+            echo "Verifying $t"
+            OUT=$(docker buildx imagetools inspect "$t")
+            DIGEST=$(printf '%s
+' "$OUT" | awk '/Digest:/ {print $2; exit}')
+            if [ -z "$DIGEST" ]; then
+              echo "ERROR: failed to read digest for $t" >&2
+              exit 1
+            fi
+            if [ -z "$EXPECTED_DIGEST" ]; then
+              EXPECTED_DIGEST="$DIGEST"
+            elif [ "$DIGEST" != "$EXPECTED_DIGEST" ]; then
+              echo "ERROR: digest mismatch for $t ($DIGEST != $EXPECTED_DIGEST)" >&2
+              exit 1
+            fi
+          done
+          echo "All ${#TAG_LIST[@]} tags verified with digest $EXPECTED_DIGEST"

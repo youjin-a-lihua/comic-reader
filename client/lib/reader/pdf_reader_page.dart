@@ -8,6 +8,7 @@
 /// 翻页 + InteractiveViewer 缩放，行为可预期，真机/模拟器都能看到画面。
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -35,7 +36,8 @@ class PdfReaderPage extends ConsumerStatefulWidget {
   ConsumerState<PdfReaderPage> createState() => _PdfReaderPageState();
 }
 
-class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
+class _PdfReaderPageState extends ConsumerState<PdfReaderPage>
+    with WidgetsBindingObserver {
   PdfDocument? _doc;
   PageController? _pageController;
   ReadingProgressTracker? _tracker;
@@ -43,6 +45,8 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
   bool _preparing = true;
   double? _downloadProgress;
   String? _error;
+  bool _disposed = false;
+  bool _popping = false;
 
   int _page = 1;
   int _total = 0;
@@ -59,10 +63,34 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _prepare();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _tracker?.setPaused(state != AppLifecycleState.resumed);
+  }
+
+  Future<void> _closeDoc(PdfDocument? doc) async {
+    if (doc == null) return;
+    await _renderLock.synchronized(() async {
+      try {
+        await doc.close();
+      } catch (_) {}
+    });
+  }
+
   Future<void> _prepare() async {
+    if (_disposed) return;
+    final oldDoc = _doc;
+    _doc = null;
+    _pages.clear();
+    if (oldDoc != null) {
+      await _closeDoc(oldDoc);
+    }
+    if (!mounted || _disposed) return;
+
     setState(() {
       _preparing = true;
       _error = null;
@@ -71,33 +99,48 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
 
     try {
       final api = ref.read(comicApiProvider);
-      final file = await PdfCache(api).ensure(
+      final cache = PdfCache(api);
+      final file = await cache.ensure(
         widget.item,
         onProgress: (received, total) {
-          if (!mounted) return;
+          if (!mounted || _disposed) return;
           setState(() {
             _downloadProgress = total > 0 ? (received / total).clamp(0.0, 1.0) : null;
           });
         },
       );
 
-      final doc = await PdfDocument.openFile(file.path);
-      final total = doc.pagesCount;
-      final start = (widget.item.progress?.page ?? 1).clamp(1, total > 0 ? total : 1);
+      final PdfDocument doc;
+      try {
+        doc = await PdfDocument.openFile(file.path);
+      } catch (_) {
+        await cache.evict(widget.item);
+        rethrow;
+      }
 
-      final tracker = ReadingProgressTracker(
-        api: api,
-        comicId: widget.item.id,
-        page: start,
-        totalPages: total,
-      )..start();
-
-      final controller = PageController(initialPage: start - 1);
-
-      if (!mounted) {
+      if (!mounted || _disposed) {
         await doc.close();
         return;
       }
+
+      final total = doc.pagesCount;
+      final start = (_tracker?.page ?? widget.item.progress?.page ?? 1).clamp(
+        1,
+        total > 0 ? total : 1,
+      );
+
+      final tracker = _tracker ??
+          (ReadingProgressTracker(
+            api: api,
+            comicId: widget.item.id,
+            page: start,
+            totalPages: total,
+          )..start());
+      tracker.updateTotalPages(total);
+
+      final controller = PageController(initialPage: start - 1);
+      final oldController = _pageController;
+
       setState(() {
         _doc = doc;
         _total = total;
@@ -106,6 +149,7 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
         _tracker = tracker;
         _preparing = false;
       });
+      oldController?.dispose();
       _prefetch(start);
     } on ApiFailure catch (e) {
       if (!mounted) return;
@@ -130,19 +174,28 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
 
   @override
   void dispose() {
+    _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     _tracker?.dispose();
-    _doc?.close();
+    final doc = _doc;
+    _doc = null;
+    if (doc != null) {
+      unawaited(_closeDoc(doc));
+    }
     _pageController?.dispose();
     super.dispose();
   }
 
   /// 渲染第 [pageNum]（1 起）页为 PNG 字节。失败时抛出可读错误。
   Future<Uint8List> _renderPage(int pageNum) async {
-    final doc = _doc;
-    if (doc == null) throw ApiFailure('PDF 还没打开');
+    if (_disposed) throw ApiFailure('阅读器已关闭');
     return _renderLock.synchronized(() async {
-    final page = await doc.getPage(pageNum);
-    try {
+      if (_disposed) throw ApiFailure('阅读器已关闭');
+      final doc = _doc;
+      if (doc == null) throw ApiFailure('PDF 还没打开');
+      final page = await doc.getPage(pageNum);
+      // 不调用 page.close()：pdfx 2.11.1 会保留已关闭的 PdfPagePigeon，
+      // 驱逐后重绘同页会触发 PdfPageAlreadyClosedException；由 doc.close() 统一释放。
       // 1.5 倍出图：字够清楚，内存也不至于爆。
       final image = await page.render(
         width: page.width * 1.5,
@@ -162,9 +215,6 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
         } catch (_) {}
       }
       return image.bytes;
-    } finally {
-      await page.close();
-    }
     });
   }
 
@@ -179,8 +229,8 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
       // 只是提前触发渲染，失败在下一次真正显示时会重试。
       _pageFuture(target).catchError((Object _) => Uint8List(0));
     }
-    if (_pages.length > _cacheLimit * 3) {
-      final keep = {page - 2, page - 1, page, page + 1, page + 2};
+    if (_pages.length > _cacheLimit) {
+      final keep = {page - 2, page - 1, page, page + 1, page + 2, page + 3};
       _pages.removeWhere((index, _) => !keep.contains(index + 1));
     }
   }
@@ -206,7 +256,18 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _popping) return;
+        _popping = true;
+        try {
+          await _tracker?.flushNow();
+        } finally {
+          if (context.mounted) Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black.withValues(alpha: 0.6),
@@ -242,6 +303,7 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
       ),
       body: SafeArea(bottom: false, child: _buildBody()),
       bottomNavigationBar: _total > 0 && _error == null ? _buildPageBar() : null,
+    ),
     );
   }
 
@@ -282,8 +344,15 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
       itemBuilder: (context, index) => _PdfPageView(
         pageNum: index + 1,
         bytes: _pageFuture(index + 1),
-        onRetry: () {
-          setState(() => _pages.remove(index));
+        onRetry: (error) {
+          final isClosed = error is PdfPageAlreadyClosedException ||
+              (error != null && error.toString().contains('PdfPageAlreadyClosedException')) ||
+              _doc == null;
+          if (isClosed) {
+            unawaited(_prepare());
+          } else {
+            setState(() => _pages.remove(index));
+          }
         },
       ),
     );
@@ -291,43 +360,48 @@ class _PdfReaderPageState extends ConsumerState<PdfReaderPage> {
 
   Widget _buildPageBar() {
     final total = _total;
-    return SizedBox(
-      // 同上：底栏必须限高，否则 Row 里的 Slider 会撑满剩余高度盖住正文。
-      height: 56,
-      child: Container(
+    return Container(
       color: Colors.black.withValues(alpha: 0.75),
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: _page > 1 ? () => _goToPage(_page - 1) : null,
-            icon: const Icon(Icons.chevron_left, size: 22),
-            color: Colors.white,
-            tooltip: '上一页',
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          // 同上：底栏必须限高，否则 Row 里的 Slider 会撑满剩余高度盖住正文。
+          height: 56,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: _page > 1 ? () => _goToPage(_page - 1) : null,
+                  icon: const Icon(Icons.chevron_left, size: 22),
+                  color: Colors.white,
+                  tooltip: '上一页',
+                ),
+                Expanded(
+                  child: total <= 1
+                      ? const SizedBox.shrink()
+                      : Slider(
+                          value: _page.clamp(1, total).toDouble(),
+                          min: 1,
+                          max: total.toDouble(),
+                          divisions: total > 1 ? total - 1 : null,
+                          label: '第 $_page 页',
+                          onChanged: (value) {
+                            final target = value.round();
+                            if (target != _page) _goToPage(target);
+                          },
+                        ),
+                ),
+                IconButton(
+                  onPressed: _page < total ? () => _goToPage(_page + 1) : null,
+                  icon: const Icon(Icons.chevron_right, size: 22),
+                  color: Colors.white,
+                  tooltip: '下一页',
+                ),
+              ],
+            ),
           ),
-          Expanded(
-            child: total <= 1
-                ? const SizedBox.shrink()
-                : Slider(
-                    value: _page.clamp(1, total).toDouble(),
-                    min: 1,
-                    max: total.toDouble(),
-                    divisions: total > 1 ? total - 1 : null,
-                    label: '第 $_page 页',
-                    onChanged: (value) {
-                      final target = value.round();
-                      if (target != _page) _goToPage(target);
-                    },
-                  ),
-          ),
-          IconButton(
-            onPressed: _page < total ? () => _goToPage(_page + 1) : null,
-            icon: const Icon(Icons.chevron_right, size: 22),
-            color: Colors.white,
-            tooltip: '下一页',
-          ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -338,7 +412,7 @@ class _PdfPageView extends StatelessWidget {
 
   final int pageNum;
   final Future<Uint8List> bytes;
-  final VoidCallback onRetry;
+  final void Function(Object? error) onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +444,7 @@ class _PdfPageView extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton(
-                    onPressed: onRetry,
+                    onPressed: () => onRetry(snapshot.error),
                     style: OutlinedButton.styleFrom(foregroundColor: Colors.white70),
                     child: const Text('重试'),
                   ),

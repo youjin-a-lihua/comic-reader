@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:client/adapter/auth_cover.dart';
 import 'package:client/adapter/wenku_adapter.dart';
 import 'package:client/app.dart';
 import 'package:client/data/comic_api.dart';
@@ -14,6 +16,7 @@ import 'package:client/design/wk_scope.dart';
 import 'package:client/design/wk_tokens.dart';
 import 'package:client/pages/archive_home_page.dart';
 import 'package:client/pages/book_detail_page.dart';
+import 'package:client/reader/progress_tracker.dart';
 import 'package:client/state/session.dart';
 import 'package:client/wenku/app_palette.dart';
 import 'package:client/wenku/app_ui.dart' show CoverHeroTag, NovelCover;
@@ -89,7 +92,7 @@ class _FakeComicApi extends ComicApi {
             hasCover: true,
             coverV: 1,
             bookmarked: false,
-            progress: const ProgressInfo(page: 8, totalPages: 24, updatedAt: '2026-12-02T10:00:00Z'),
+            progress: const ProgressInfo(page: 8, totalPages: 24, updatedAt: '2026-12-20T10:00:00Z'),
           ),
           ComicItem(
             id: '222222222222',
@@ -197,6 +200,29 @@ class _FakeComicApi extends ComicApi {
 
   @override
   Future<Map<String, ProgressInfo>> progressSummary() async => const {};
+
+  final List<({String comicId, int page, int totalPages, int seconds})> savedProgressCalls = [];
+  Future<ProgressInfo?> Function(String comicId, int page, int totalPages, int seconds)?
+      onSaveProgress;
+
+  @override
+  Future<ProgressInfo?> saveProgress(
+    String comicId, {
+    required int page,
+    int totalPages = 0,
+    int seconds = 0,
+  }) async {
+    savedProgressCalls.add((
+      comicId: comicId,
+      page: page,
+      totalPages: totalPages,
+      seconds: seconds,
+    ));
+    if (onSaveProgress != null) {
+      return onSaveProgress!(comicId, page, totalPages, seconds);
+    }
+    return ProgressInfo(page: page, totalPages: totalPages, seconds: seconds);
+  }
 }
 
 Future<Widget> _buildTestApp() async {
@@ -349,5 +375,150 @@ void main() {
     await tester.pumpAndSettle();
     final container = ProviderScope.containerOf(tester.element(find.byType(ArchiveHomePage)));
     expect(container.read(wkSettingsProvider).palette, WkPalette.pine);
+  });
+
+  testWidgets('ReadingProgressTracker 不在 start 时回写、支持在途 dirty 追发与 flushNow 阻塞等待', (
+    tester,
+  ) async {
+    final api = _FakeComicApi(_FakeTokenStore());
+    final firstCallStarted = Completer<void>();
+    final firstCallGate = Completer<ProgressInfo?>();
+    final thirdCallGate = Completer<ProgressInfo?>();
+    var callIndex = 0;
+
+    api.onSaveProgress = (comicId, page, totalPages, seconds) {
+      callIndex++;
+      if (callIndex == 1) {
+        firstCallStarted.complete();
+        return firstCallGate.future;
+      }
+      if (callIndex == 3) {
+        return thirdCallGate.future;
+      }
+      return Future.value(ProgressInfo(page: page, totalPages: totalPages, seconds: seconds));
+    };
+
+    final tracker = ReadingProgressTracker(
+      api: api,
+      comicId: '111111111111',
+      page: 3,
+      totalPages: 24,
+    )..start();
+
+    // start() 不应立即触发上报
+    await tester.pump(const Duration(seconds: 2));
+    expect(api.savedProgressCalls, isEmpty);
+
+    // 翻页到第 4 页并等待防抖触发第一次请求
+    tracker.updatePage(4, totalPages: 24);
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(firstCallStarted.isCompleted, isTrue);
+    expect(api.savedProgressCalls.map((e) => e.page).toList(), [4]);
+
+    // 在第一次请求仍未返回时继续翻页到第 6 页
+    tracker.updatePage(6, totalPages: 24);
+    firstCallGate.complete(const ProgressInfo(page: 4, totalPages: 24));
+    await tester.pump();
+    await tester.pump();
+    expect(api.savedProgressCalls.map((e) => e.page).toList(), [4, 6]);
+
+    // 翻页到第 9 页并立即调用 flushNow()，必须等第 9 页请求完成后才返回
+    tracker.updatePage(9, totalPages: 24);
+    var flushDone = false;
+    final flushFuture = tracker.flushNow().then((_) => flushDone = true);
+    await tester.pump();
+    expect(api.savedProgressCalls.map((e) => e.page).toList(), [4, 6, 9]);
+    expect(flushDone, isFalse);
+
+    thirdCallGate.complete(const ProgressInfo(page: 9, totalPages: 24));
+    await flushFuture;
+    expect(flushDone, isTrue);
+    tracker.dispose();
+  });
+
+  test('LegacyCover.reset 清空已缓存封面字节，registerCoverUrl 换封面版本时驱逐旧缓存', () {
+    const aid = 987654;
+    LegacyCover.seedLocalBytes(aid, _tinyPng);
+    expect(LegacyCover.peek(aid), isNotNull);
+
+    LegacyCover.reset();
+    expect(LegacyCover.peek(aid), isNull);
+
+    registerCoverUrl(aid, 'http://127.0.0.1:6768/api/comic/a/cover?v=1');
+    LegacyCover.seedLocalBytes(aid, _tinyPng);
+    expect(LegacyCover.peek(aid), isNotNull);
+
+    registerCoverUrl(aid, 'http://127.0.0.1:6768/api/comic/a/cover?v=2');
+    expect(LegacyCover.peek(aid), isNull);
+    resetCoverUrls();
+  });
+
+  testWidgets('ArchiveHomePage 切页结束不二次重建书架且默认按最新使用 mtime 排序', (tester) async {
+    final app = await _buildTestApp();
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+
+    // 切换到「小说」页签，记录过渡中的 Carousel State，动画完成后应保持同一个 State 实例
+    await tester.tap(find.text('小说').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    final incomingCarousel = find.descendant(
+      of: find.byKey(const ValueKey('tab-incoming')),
+      matching: find.byType(ArchiveFileCarousel),
+    );
+    final stateDuring = tester.state(incomingCarousel);
+    await tester.pumpAndSettle();
+    final stateAfter = tester.state(incomingCarousel);
+    expect(identical(stateAfter, stateDuring), isTrue);
+
+    // 切换到「全库」，验证默认「按最新」严格按 mtime 排序（12-03 小说排在 12-01 漫画前，不被 12-20 阅读进度顶走）
+    await tester.tap(find.text('全库').last);
+    await tester.pumpAndSettle();
+
+    final scrollView = tester.widget<CustomScrollView>(find.byType(CustomScrollView).first);
+    scrollView.controller!.jumpTo(scrollView.controller!.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    final gridFinder = find.byType(SliverGrid);
+    final novelFinder = find.descendant(of: gridFinder, matching: find.text('测试轻小说乙'));
+    final comicFinder = find.descendant(of: gridFinder, matching: find.text('测试漫画甲'));
+    expect(novelFinder, findsOneWidget);
+    expect(comicFinder, findsOneWidget);
+    expect(
+      tester.getTopLeft(novelFinder).dx,
+      lessThan(tester.getTopLeft(comicFinder).dx),
+    );
+  });
+
+  testWidgets('ArchiveHomePage 在 320x640 与 1.5x 字号下无 RenderFlex 溢出异常', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    final errors = <FlutterErrorDetails>[];
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = previousOnError);
+
+    final app = await _buildTestApp();
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final sv = tester.widget<CustomScrollView>(find.byType(CustomScrollView).first);
+    sv.controller?.jumpTo(sv.controller!.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final overflowErrors = errors
+        .where((e) => e.exceptionAsString().contains('overflowed'))
+        .toList();
+    expect(overflowErrors, isEmpty);
   });
 }

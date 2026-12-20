@@ -450,16 +450,20 @@ app.get('/api/search', authMiddleware, async (req, res) => {
   const q = (req.query.q || '').toLowerCase().trim();
   if (!q) return res.json([]);
 
+  const typeFilter = (req.query.type || '').toLowerCase().trim();
   const limit = Math.min(300, Math.max(1, parseInt(req.query.limit, 10) || 120));
   const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
   const comics = await scanAllLibs();
-  const results = comics.filter(c =>
-    c.name.toLowerCase().includes(q) ||
-    (c.series || '').toLowerCase().includes(q) ||
-    (c.tags || []).some(t => t.toLowerCase().includes(q)) ||
-    (c.authors || []).some(a => a.toLowerCase().includes(q)) ||
-    (c.fullTitle || '').toLowerCase().includes(q)
-  );
+  const results = comics.filter(c => {
+    if (typeFilter && typeFilter !== 'all' && c.type !== typeFilter) return false;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      (c.series || '').toLowerCase().includes(q) ||
+      (c.tags || []).some(t => t.toLowerCase().includes(q)) ||
+      (c.authors || []).some(a => a.toLowerCase().includes(q)) ||
+      (c.fullTitle || '').toLowerCase().includes(q)
+    );
+  });
 
   const progress = getUserProgress(req.user.username);
   res.json(results.slice(offset, offset + limit).map(c => ({

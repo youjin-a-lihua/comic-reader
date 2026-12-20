@@ -228,11 +228,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             child: Text('没有找到「$_query」相关的内容', style: t.meta),
           );
         }
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
         return GridView.builder(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 138,
-            mainAxisExtent: 138 / kCoverAspect + 66,
+            mainAxisExtent: 138 / kCoverAspect + 66 * textScale,
             crossAxisSpacing: 12,
             mainAxisSpacing: 16,
           ),

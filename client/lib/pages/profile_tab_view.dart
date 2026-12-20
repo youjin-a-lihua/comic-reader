@@ -6,6 +6,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../adapter/auth_cover.dart';
+import '../data/pdf_cache.dart';
 import '../design/wk_scope.dart';
 import '../design/wk_tokens.dart';
 import '../state/library.dart';
@@ -209,17 +210,18 @@ class ProfileTabView extends ConsumerWidget {
               ListTile(
                 leading: Icon(Icons.cleaning_services_outlined, size: 20, color: c.accent),
                 title: Text('清除封面缓存', style: t.cardTitle),
-                subtitle: Text('释放封面内存与磁盘缓存', style: t.small),
+                subtitle: Text('释放封面内存、图片与 PDF 磁盘缓存', style: t.small),
                 trailing: Icon(Icons.chevron_right_rounded, size: 20, color: c.code),
                 onTap: () async {
                   clearCoverMemoryCache();
+                  await PdfCache.clearAll();
                   try {
                     await DefaultCacheManager().emptyCache();
                   } catch (_) {}
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context)
                     ..hideCurrentSnackBar()
-                    ..showSnackBar(const SnackBar(content: Text('已清除封面缓存')));
+                    ..showSnackBar(const SnackBar(content: Text('已清除封面与 PDF 缓存')));
                 },
               ),
               Divider(height: 1, color: c.hairline),

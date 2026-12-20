@@ -3,7 +3,7 @@ node_modules
 npm-debug.log*
 
 # 运行时数据（含 JWT 密钥、用户、书架、AstrBot 配置）—— 绝不提交
-data
+/data
 /app/data
 
 # 密钥 / 环境
@@ -30,3 +30,10 @@ backup_*
 # 部署/热修期间的本地备份（不应提交）
 *.bak*
 *.tmp-*
+
+# 保护 Flutter 客户端的 data 源码目录
+!client/lib/data/
+!client/lib/data/**
+
+# 本地审计报告与附件（不入库）
+AUDIT-*

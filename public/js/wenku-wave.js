@@ -24,7 +24,7 @@
   'use strict';
 
   var STYLE_ID = 'wkWaveStyle';
-  var VERSION = '202612098';
+  var VERSION = '202612200';
   // 默认最多 120 册（opts.maxBooks > 0 可覆盖）；书脊标题最多 7 个视觉单元
   var MAX_BOOKS = 120;
   var SPINE_UNITS = 7;

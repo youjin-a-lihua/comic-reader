@@ -24,7 +24,14 @@ void bindCoverApi(ComicApi api) {
 /// 参考实现的封面取图回调只给书号，这里记着书号 → URL 的映射。
 final Map<int, String> _urlByAid = {};
 
-void registerCoverUrl(int aid, String url) => _urlByAid[aid] = url;
+void registerCoverUrl(int aid, String url) {
+  final previous = _urlByAid[aid];
+  if (previous != null && previous != url) {
+    _memo.remove(previous);
+    LegacyCover.evict(aid);
+  }
+  _urlByAid[aid] = url;
+}
 
 void resetCoverUrls() {
   _urlByAid.clear();

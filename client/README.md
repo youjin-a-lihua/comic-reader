@@ -8,6 +8,7 @@ Companion Android client for [Comic Reader](../README.md), sharing the same HTTP
 - **Theme & Palettes**: Warm milk-paper Light mode, Deep Ink Dark mode, and 6 Monet accent palettes (`sea`, `pine`, `iris`, `carmine`, `wheat`, `graphite`).
 - **Readers & Discovery**: Native PDF (`pdfx`) and CBZ/CBR readers with reading progress sync, weekly/all-time rankings (`/api/ranking`), recommendations (`/api/recommendations`), live search, tag filters, sorting, bookmarks, and likes.
 - **Configurable Server URL**: Tap **「服务器地址」** on the login page to point the app to any self-hosted server (`http://<server-ip>:3000`, LAN, or HTTPS reverse proxy).
+- **Web-Only Features**: EPUB reading and external online sources / download tasks are currently available in the Web UI only; the mobile client reads and syncs library items and reading progress from the server.
 
 ## Build & Test
 
@@ -19,6 +20,10 @@ flutter pub get
 flutter test
 flutter build apk --debug     # or --release
 ```
+
+## License
+
+The Flutter client under `client/` is licensed under **GPL-2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)), adapted from [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter).
 
 ## Acknowledgements
 
